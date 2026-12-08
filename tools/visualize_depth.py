@@ -20,8 +20,10 @@ def visualize_summary(csv_path):
             qty = int(row["qty"])
             if row["side"] == "BUY":
                 buy_vol += qty
-            else:
+            elif row["side"] == "SELL":
                 sell_vol += qty
+            else:
+                raise ValueError(f"CSV line {reader.line_num}: expected BUY or SELL, got {row['side']!r}")
 
     total_vol = buy_vol + sell_vol
     buy_pct = (buy_vol / total_vol * 100) if total_vol > 0 else 0
@@ -29,7 +31,7 @@ def visualize_summary(csv_path):
 
     bar_len = 40
     buy_bar = int(bar_len * (buy_vol / total_vol)) if total_vol > 0 else 0
-    sell_bar = bar_len - buy_bar
+    sell_bar = bar_len - buy_bar if total_vol > 0 else 0
 
     print(f"Total Orders:    {trade_count}")
     print(f"Total Volume:    {total_vol:,} shares")
@@ -43,7 +45,11 @@ def main():
     path = "data/synthetic_orders.csv"
     if len(sys.argv) > 1:
         path = sys.argv[1]
-    visualize_summary(path)
+    try:
+        visualize_summary(path)
+    except (KeyError, ValueError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        raise SystemExit(1)
 
 if __name__ == "__main__":
     main()
