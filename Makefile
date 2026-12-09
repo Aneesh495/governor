@@ -6,6 +6,7 @@ PYTHON ?= python3
 
 BIN_DIR = bin
 TARGET = $(BIN_DIR)/governor
+SML_SOURCES := $(shell find src -type f \( -name '*.sml' -o -name '*.sig' \))
 
 .PHONY: all clean test test-props test-stress bench sim run verify
 
@@ -14,7 +15,7 @@ all: $(TARGET)
 $(BIN_DIR):
 	mkdir -p $(BIN_DIR)
 
-$(TARGET): $(BIN_DIR) governor.mlb
+$(TARGET): governor.mlb $(SML_SOURCES) | $(BIN_DIR)
 	$(MLTON) -output $(TARGET) governor.mlb
 
 test: verify
