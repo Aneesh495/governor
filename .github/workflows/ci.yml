@@ -20,7 +20,7 @@ jobs:
           python-version: '3.11'
 
       - name: Run Formatting & Character Cleanliness Audit
-        run: python3 tools/verify_clean_code.py
+        run: make verify
 
   test:
     name: Standard ML Regression & Property Test Suite
