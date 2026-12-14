@@ -37,9 +37,10 @@ def check_file(path):
 
 def scan_repo(root):
     issues = []
-    for dirpath, _, filenames in os.walk(root):
-        if any(ign in dirpath for ign in [".git", "MLB", ".cm", "__pycache__", "bin"]):
-            continue
+    generated = {".git", "MLB", ".cm", "__pycache__", "bin"}
+    for dirpath, directories, filenames in os.walk(root):
+        directories[:] = sorted(name for name in directories if name not in generated)
+        filenames.sort()
         for fname in filenames:
             ext = os.path.splitext(fname)[1].lower()
             if ext in SOURCE_EXTENSIONS or fname in {"Makefile", "LICENSE"}:
