@@ -43,7 +43,7 @@ run: $(TARGET)
 	./$(TARGET)
 
 verify:
-	$(PYTHON) -m unittest discover -s tools -p test_verify_clean_code.py
+	$(PYTHON) -m unittest discover -s tools -p 'test_*.py'
 	$(PYTHON) tools/verify_clean_code.py
 
 clean:

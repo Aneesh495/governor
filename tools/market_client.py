@@ -33,14 +33,19 @@ class GovernorClient:
             self.sock = None
 
     def pack_new_order(self, order_id, client_id, symbol, side, order_type, price, qty):
-        self.seq += 1
+        side_byte = {"BUY": 1, "SELL": 2}.get(side.upper())
+        if side_byte is None:
+            raise ValueError("unsupported side: expected BUY or SELL")
+        ord_type_byte = {"MARKET": 1, "LIMIT": 2}.get(order_type.upper())
+        if ord_type_byte is None:
+            raise ValueError("unsupported order type: expected MARKET or LIMIT")
+
+        seq = self.seq + 1
         ts = time.time_ns()
 
         client_bytes = client_id.encode("ascii")[:16].ljust(16, b"\x00")
         sym_bytes = symbol.encode("ascii")[:8].ljust(8, b"\x00")
 
-        side_byte = 1 if side.upper() == "BUY" else 2
-        ord_type_byte = 1 if order_type.upper() == "MARKET" else 2
         tif_byte = 1  # GTC
 
         price_fixed = int(price * PRICE_SCALE)
@@ -48,7 +53,7 @@ class GovernorClient:
         header = struct.pack(">BB", MAGIC_BYTE, MSG_NEW_ORDER)
         body = struct.pack(
             ">QQ16s8sQBBBQQ",
-            self.seq,
+            seq,
             ts,
             client_bytes,
             sym_bytes,
@@ -59,6 +64,7 @@ class GovernorClient:
             price_fixed,
             qty
         )
+        self.seq = seq
         return header + body
 
     def send_order(self, order_id, client_id, symbol, side, order_type, price, qty):
