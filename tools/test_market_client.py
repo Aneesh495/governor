@@ -1,0 +1,43 @@
+import struct
+import unittest
+from unittest.mock import Mock
+
+from market_client import GovernorClient
+
+
+class OrderEncodingTests(unittest.TestCase):
+    def send(self, client, side, kind):
+        return client.send_order(1, "TEST", "AAPL", side, kind, 123.5, 2)
+
+    def test_unknown_values_never_encode_and_send_a_different_order(self):
+        for side, kind, label in (
+            ("BYU", "LIMIT", "side"),
+            ("BUY", "STOP", "order type"),
+        ):
+            with self.subTest(side=side, kind=kind):
+                client = GovernorClient()
+                client.sock = Mock()
+                with self.assertRaisesRegex(ValueError, label):
+                    self.send(client, side, kind)
+                client.sock.sendall.assert_not_called()
+                self.assertEqual(client.seq, 0)
+
+    def test_valid_orders_keep_the_existing_wire_values(self):
+        client = GovernorClient()
+        client.sock = Mock()
+        for seq, side, kind, codes in (
+            (1, "buy", "limit", (1, 2, 1)),
+            (2, "SELL", "MARKET", (2, 1, 1)),
+        ):
+            length = self.send(client, side, kind)
+            (payload,) = client.sock.sendall.call_args.args
+            self.assertEqual(length, len(payload))
+            self.assertEqual(payload[:2], b"G\x01")
+            fields = struct.unpack(">QQ16s8sQBBBQQ", payload[2:])
+            self.assertEqual(fields[0], seq)
+            self.assertEqual(fields[5:8], codes)
+            self.assertEqual(fields[8:], (12_350_000_000, 2))
+
+
+if __name__ == "__main__":
+    unittest.main()
