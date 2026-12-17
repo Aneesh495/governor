@@ -22,6 +22,16 @@ class OrderEncodingTests(unittest.TestCase):
                 client.sock.sendall.assert_not_called()
                 self.assertEqual(client.seq, 0)
 
+    def test_decimal_prices_do_not_drop_a_tick_to_binary_rounding(self):
+        client = GovernorClient()
+        client.sock = Mock()
+        for price, expected in ((1.13, 113_000_000), (0.000000019, 1), (0.0, 0)):
+            with self.subTest(price=price):
+                client.send_order(1, "TEST", "AAPL", "BUY", "LIMIT", price, 2)
+                (payload,) = client.sock.sendall.call_args.args
+                fields = struct.unpack(">QQ16s8sQBBBQQ", payload[2:])
+                self.assertEqual(fields[-2], expected)
+
     def test_valid_orders_keep_the_existing_wire_values(self):
         client = GovernorClient()
         client.sock = Mock()
