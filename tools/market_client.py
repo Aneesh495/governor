@@ -9,6 +9,7 @@ import sys
 import time
 import struct
 import socket
+from decimal import Decimal
 
 MAGIC_BYTE = 0x47  # 'G'
 MSG_NEW_ORDER = 0x01
@@ -48,7 +49,8 @@ class GovernorClient:
 
         tif_byte = 1  # GTC
 
-        price_fixed = int(price * PRICE_SCALE)
+        # Scale the caller-facing decimal price before truncating fractional ticks.
+        price_fixed = int(Decimal(str(price)) * PRICE_SCALE)
 
         header = struct.pack(">BB", MAGIC_BYTE, MSG_NEW_ORDER)
         body = struct.pack(
