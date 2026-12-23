@@ -25,13 +25,24 @@ class GovernorClient:
         self.sock = None
 
     def connect(self):
+        if self.sock is not None:
+            return
+        sock = None
         try:
-            self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            self.sock.connect((self.host, self.port))
-            print(f"[INFO] Connected to Governor at {self.host}:{self.port}")
-        except Exception as e:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.connect((self.host, self.port))
+        except BaseException as e:
+            if sock is not None:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+            if not isinstance(e, Exception):
+                raise
             print(f"[WARN] Connection to {self.host}:{self.port} failed: {e}")
-            self.sock = None
+            return
+        self.sock = sock
+        print(f"[INFO] Connected to Governor at {self.host}:{self.port}")
 
     def pack_new_order(self, order_id, client_id, symbol, side, order_type, price, qty):
         side_byte = {"BUY": 1, "SELL": 2}.get(side.upper())
