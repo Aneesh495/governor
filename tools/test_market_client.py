@@ -1,6 +1,6 @@
 import struct
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from market_client import GovernorClient
 
@@ -18,6 +18,23 @@ class OrderEncodingTests(unittest.TestCase):
         self.send(client, "BUY", "LIMIT")
         self.assertEqual(client.seq, 1)
         client.sock.sendall.assert_called_once()
+
+    def test_failed_connect_closes_socket_and_retry_keeps_live_connection(self):
+        failed = Mock()
+        failed.connect.side_effect = OSError("unavailable")
+        ready = Mock()
+        client = GovernorClient()
+        with patch("market_client.socket.socket", side_effect=[failed, ready]) as factory:
+            client.connect()
+            self.assertIsNone(client.sock)
+            failed.close.assert_called_once_with()
+            client.connect()
+            self.assertIs(client.sock, ready)
+            client.connect()
+            self.assertEqual(factory.call_count, 2)
+            ready.close.assert_not_called()
+            client.close()
+            ready.close.assert_called_once_with()
 
     def test_unknown_values_never_encode_and_send_a_different_order(self):
         for side, kind, label in (
