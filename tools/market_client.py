@@ -70,9 +70,10 @@ class GovernorClient:
         return header + body
 
     def send_order(self, order_id, client_id, symbol, side, order_type, price, qty):
+        if self.sock is None:
+            raise RuntimeError("Governor client is not connected")
         payload = self.pack_new_order(order_id, client_id, symbol, side, order_type, price, qty)
-        if self.sock:
-            self.sock.sendall(payload)
+        self.sock.sendall(payload)
         return len(payload)
 
     def close(self):
