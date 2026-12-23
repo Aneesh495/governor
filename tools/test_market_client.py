@@ -9,6 +9,16 @@ class OrderEncodingTests(unittest.TestCase):
     def send(self, client, side, kind):
         return client.send_order(1, "TEST", "AAPL", side, kind, 123.5, 2)
 
+    def test_disconnected_send_does_not_report_bytes_or_consume_sequence(self):
+        client = GovernorClient()
+        with self.assertRaisesRegex(RuntimeError, "not connected"):
+            self.send(client, "BUY", "LIMIT")
+        self.assertEqual(client.seq, 0)
+        client.sock = Mock()
+        self.send(client, "BUY", "LIMIT")
+        self.assertEqual(client.seq, 1)
+        client.sock.sendall.assert_called_once()
+
     def test_unknown_values_never_encode_and_send_a_different_order(self):
         for side, kind, label in (
             ("BYU", "LIMIT", "side"),
