@@ -49,7 +49,7 @@ jobs:
       - name: Install MLton
         run: |
           sudo apt-get update
-          sudo apt-get install -y mlton
+          sudo apt-get install -y mlton polyml
 
       - name: Build Native Binary
         run: |
@@ -64,3 +64,34 @@ jobs:
 
       - name: Verify installed local auction receipts
         run: python3 tools/verify_auction_cli.py bin/governor
+
+      - name: Rebuild and verify a detached source archive
+        run: |
+          set -eu
+          python3 tools/package_source.py "$RUNNER_TEMP/governor-a.tar"
+          python3 tools/package_source.py "$RUNNER_TEMP/governor-b.tar"
+          cmp "$RUNNER_TEMP/governor-a.tar" "$RUNNER_TEMP/governor-b.tar"
+          mkdir "$RUNNER_TEMP/governor-source"
+          tar -xf "$RUNNER_TEMP/governor-a.tar" -C "$RUNNER_TEMP/governor-source"
+          cd "$RUNNER_TEMP/governor-source"
+          sha256sum -c MANIFEST.sha256
+          python3 tools/package_source.py --verify
+          printf '\n' >> README.md
+          if python3 tools/package_source.py --verify; then exit 1; fi
+          tar -xf "$RUNNER_TEMP/governor-a.tar" README.md
+          chmod 600 README.md
+          if python3 tools/package_source.py --verify; then exit 1; fi
+          chmod 644 README.md
+          python3 tools/package_source.py --verify
+          make test
+          make all
+          python3 tools/verify_auction_cli.py bin/governor
+          python3 tools/package_source.py "$RUNNER_TEMP/governor-c.tar"
+          cmp "$RUNNER_TEMP/governor-a.tar" "$RUNNER_TEMP/governor-c.tar"
+
+      - name: Preserve reproducible native source archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: governor-native-source
+          path: ${{ runner.temp }}/governor-a.tar
+          if-no-files-found: error

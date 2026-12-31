@@ -1,6 +1,6 @@
 # Market Data Feed Specifications (Level 1, Level 2, Level 3, and CAT)
 
-Governor generates real-time, deterministic market data dissemination streams designed for algorithmic consuming systems, risk dashboards, and regulatory compliance journals.
+Governor generates real-time, deterministic market data dissemination streams designed for algorithmic consuming systems, risk dashboards, and local audit event journals.
 
 ---
 
@@ -13,8 +13,8 @@ Governor classifies market data dissemination into four distinct tiers:
 |                     GOVERNOR MARKET DATA DISSEMINATION                      |
 +-------------------+-------------------+-------------------+-----------------+
 | Level 1 (BBO)     | Level 2 (L2 Depth)| Level 3 (MBO)     | CAT Audit Trail |
-| Top-of-Book Quotes| Aggregated Depth  | Order-by-Order    | Regulatory Log  |
-| Delta Filtered    | Top N Price Levels| Complete Lifecycle| SEC Rule 613    |
+| Top-of-Book Quotes| Aggregated Depth  | Order-by-Order    | Local Audit Log |
+| Delta Filtered    | Top N Price Levels| Complete Lifecycle| Local model     |
 +-------------------+-------------------+-------------------+-----------------+
 ```
 
@@ -60,13 +60,13 @@ The Level 3 feed broadcasts atomic order lifecycle events with nanosecond timest
 
 ## 5. Consolidated Audit Trail (CAT) Logging
 
-Engineered in `src/marketdata/audit_trail.sml` to meet regulatory compliance requirements (such as SEC Rule 613):
+The local `src/marketdata/audit_trail.sml` module models order-lifecycle audit events in memory. This is not a verified CAT reporting integration or regulatory compliance claim:
 - Every order submission, risk rejection, crossing execution, and cancellation receives an immutable audit log entry.
 - Key record attributes:
   - `sequence_number`: Monotonically increasing 64-bit integer.
   - `timestamp`: Nanoseconds since UNIX epoch.
   - `event`: Type-safe variant tagging order events, trades, and circuit breaker halts.
-- Indexed by order ID and sequence range for regulatory audit queries and reconstruction.
+- Records are indexed by sequence; order-ID filtering and sequence-range queries scan the ordered records.
 
 ---
 

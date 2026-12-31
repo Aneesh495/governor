@@ -1,6 +1,6 @@
 # System Architecture and Design Specification
 
-The Governor matching engine is an ultra-low-latency, multi-asset electronic trading core engineered entirely in Standard ML (SML 97). The architecture enforces strict mathematical determinism, cache-conscious data layout, zero-exception error routing via monadic result types, and mechanical sympathy for native execution on POSIX/x86_64 and ARM64 platforms.
+Governor is a local Standard ML (SML 97) matching-engine and synthetic market simulation implementation. The diagram describes component relationships rather than a certified production exchange. The architecture enforces strict mathematical determinism, cache-conscious data layout, zero-exception error routing via monadic result types, and mechanical sympathy for native execution on POSIX/x86_64 and ARM64 platforms.
 
 ```
 +-----------------------------------------------------------------------------+
@@ -63,7 +63,7 @@ The Governor matching engine is an ultra-low-latency, multi-asset electronic tra
 |                         MARKET DATA & AUDIT EGRESS                          |
 |   +-------------------+  +--------------------+  +----------------------+   |
 |   | Level 1 BBO Feed  |  | Level 2 Depth Snap |  | Consolidated Audit   |   |
-|   | (Delta filtered)  |  | (Aggregated Book)  |  | Trail (SEC Rule 613) |   |
+|   | (Delta filtered)  |  | (Aggregated Book)  |  | Trail (local model) |   |
 |   +-------------------+  +--------------------+  +----------------------+   |
 +-----------------------------------------------------------------------------+
 ```
@@ -113,7 +113,7 @@ The codebase is organized into modular subsystems under `src/`:
 ### 1.5 Market Data & Protocols (`src/marketdata/`, `src/protocol/`, `src/net/`)
 - `level1_feed.sml`: Top-of-book (BBO) dissemination with update deduplication.
 - `level2_feed.sml`: Aggregated multi-level market depth snapshots.
-- `audit_trail.sml`: Consolidated Audit Trail (CAT) regulatory event recorder.
+- `audit_trail.sml`: In-memory audit event recorder; CAT-inspired fields, not validated regulatory reporting.
 - `sbe_codec.sml`: Fixed-offset 48-byte Simple Binary Encoding wire serializer.
 - `binary_codec.sml`: Compact high-speed binary protocol for embedded feeds.
 - `fix_message.sml`: Tag-value FIX 4.2 protocol parser and checksum generator.
