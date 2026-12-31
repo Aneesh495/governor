@@ -44,16 +44,23 @@ struct
                         SOME s => s
                       | NONE => TraderState.create clientId 1000000000
 
-        val qty = #leaves_qty ord
+        val qty = #leaves_qty ord + #hidden_qty ord
         val p = #price ord
-        val notional = (p * qty) div Types.priceScale
+        val scaledNotional = p * qty
+        val notional = scaledNotional div Types.priceScale
+        val unpricedMarket = case #order_type ord of Types.Market => p = 0 | _ => false
       in
         (* 1. Max Order Quantity Check *)
-        if qty > #max_order_qty lim then
+        if not (Order.isActive ord) orelse #leaves_qty ord <= 0 orelse
+           #hidden_qty ord < 0 orelse qty <= 0 then
+          Result.err "Order must be active with positive remaining quantity"
+        else if p <= 0 andalso not unpricedMarket then
+          Result.err "Priced order must have a positive price"
+        else if qty > #max_order_qty lim then
           Result.err ("Order quantity " ^ LargeInt.toString qty ^ " exceeds max limit " ^ LargeInt.toString (#max_order_qty lim))
         (* 2. Max Order Notional Check *)
-        else if notional > #max_order_notional lim then
-          Result.err ("Order notional " ^ LargeInt.toString notional ^ " exceeds max limit " ^ LargeInt.toString (#max_order_notional lim))
+        else if scaledNotional > #max_order_notional lim * Types.priceScale then
+          Result.err ("Exact order notional exceeds max limit " ^ LargeInt.toString (#max_order_notional lim))
         (* 3. Message Rate Throttle Check *)
         else if TraderState.messageRateInLastSecond state timestamp >= #max_orders_per_second lim then
           Result.err ("Message rate exceeded: maximum " ^ Int.toString (#max_orders_per_second lim) ^ " orders/sec allowed")
