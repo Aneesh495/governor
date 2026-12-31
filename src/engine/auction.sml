@@ -114,10 +114,13 @@ struct
               val (bEmptyCrossing, crossingAsks) = collectCrossingAsks (bWithoutBids, [])
 
               (* Match crossing orders against each other at clearing price clearP *)
-              fun matchCross ([], asks, b, trades, volLeft) = (b, trades, [], asks)
-                | matchCross (bids, [], b, trades, volLeft) = (b, trades, bids, [])
-                | matchCross (bids, asks, b, trades, volLeft) =
-                    if volLeft <= 0 then (b, trades, bids, asks)
+              (* The indicative curve contains displayed quantities only.
+               * Exhausted displayed iceberg slices are held outside this batch,
+               * then replenished at the tail of their original price level. *)
+              fun matchCross ([], asks, b, trades, replenished, _) = (b, trades, [], asks, replenished)
+                | matchCross (bids, [], b, trades, replenished, _) = (b, trades, bids, [], replenished)
+                | matchCross (bids, asks, b, trades, replenished, volLeft) =
+                    if volLeft <= 0 then (b, trades, bids, asks, replenished)
                     else
                       let
                         val bOrd = hd bids
@@ -155,17 +158,26 @@ struct
                             if #leaves_qty updatedAOrd > 0 then updatedAOrd :: tl asks
                             else tl asks
 
+                        fun queueReplenishment (ord : Order.order, pending) =
+                            if #leaves_qty ord = 0 andalso #hidden_qty ord > 0 then
+                              Order.replenishIceberg ord timestamp :: pending
+                            else pending
+                        val pending = queueReplenishment (updatedAOrd,
+                                        queueReplenishment (updatedBOrd, replenished))
                         val updatedB = OrderBook.recordTrade b clearP fillQty timestamp
                       in
-                        matchCross (nextBids, nextAsks, updatedB, trade :: trades, volLeft - fillQty)
+                        matchCross (nextBids, nextAsks, updatedB, trade :: trades, pending,
+                                    volLeft - fillQty)
                       end
 
-              val (bWithTrades, generatedTrades, unfulfilledBids, unfulfilledAsks) =
-                  matchCross (crossingBids, crossingAsks, bEmptyCrossing, [], totalVol)
+              val (bWithTrades, generatedTrades, unfulfilledBids, unfulfilledAsks, replenished) =
+                  matchCross (crossingBids, crossingAsks, bEmptyCrossing, [], [], totalVol)
 
               (* Re-insert any residual unfilled portions back into the book *)
               val finalBook = List.foldl (fn (ord, curB) => OrderBook.insertOrder curB ord) bWithTrades unfulfilledBids
               val finalBook = List.foldl (fn (ord, curB) => OrderBook.insertOrder curB ord) finalBook unfulfilledAsks
+              val finalBook = List.foldl (fn (ord, curB) => OrderBook.insertOrder curB ord)
+                                          finalBook (List.rev replenished)
             in
               {
                 clearing_price = SOME clearP,
