@@ -49,11 +49,11 @@ Governor delivers:
                                          v
 +-----------------------------------------------------------------------------+
 |                          PRE-TRADE RISK CONTROLS                            |
-|   - Self-Match Prevention (SMP: CancelNewest, CancelOldest, Decrement)      |
+|   - Self-match evaluation (CancelNewest admission rejection)                |
 |   - Sliding-window order rate limiters                                      |
-|   - Gross and net notion position collars                                   |
-|   - Maximum order quantity & fat-finger filters                             |
-|   - Cash balance and credit margin accounting                               |
+|   - Single-order projected position bounds                                  |
+|   - Full visible + hidden quantity and exact order notional                 |
+|   - Settled cash accounting and approximate open exposure                   |
 +----------------------------------------+------------------------------------+
                                          |
                                          v
@@ -112,8 +112,8 @@ Governor delivers:
 - **Dynamic Circuit Breakers**: Volatility bands around rolling reference prices that trigger trading halts and initiate uncrossing auctions upon price collar breaches.
 
 ### 3. Pre-Trade Risk Gateway
-- **Self-Match Prevention (SMP)**: Configurable wash-trading protections supporting `CancelNewest`, `CancelOldest`, `CancelBoth`, and `DecrementAndCancel`.
-- **Position & Margin Limits**: Real-time position tracking enforcing maximum net position and gross notional exposure.
+- **Self-match evaluation**: The helper models four policies; the admission filter currently rejects `CancelNewest` outcomes. Other actions are not coordinated by the filter.
+- **Admission bounds**: Full visible-plus-hidden quantity, exact fixed-point per-order notional, and single-candidate projected settled-position limits. The scalar open exposure statistic is approximate; cumulative reservations and marked gross portfolio exposure are not enforced.
 - **Sliding-Window Throttling**: Message rate limiters preventing algorithmic loops from overwhelming the exchange.
 - **Tiered Fee Schedules**: Volume-tiered maker/taker fee and liquidity rebate calculators.
 

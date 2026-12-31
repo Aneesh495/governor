@@ -113,4 +113,61 @@ val _ = TestFramework.runSuite ("Self-Match Prevention (SMP) Tests", fn () =>
       | _ => TestFramework.assert ("SMP CancelNewest failed to catch self match", false)
   end);
 
+val _ = TestFramework.runSuite ("Full Commitment Admission", fn () =>
+  let
+    val client = "SYNTHETIC"
+    val b = OrderBook.create "FIXTURE"
+    fun engine qty notional pos =
+        RiskEngine.registerClient (RiskEngine.create ()) client
+          (RiskLimits.create {
+            client_id = client, max_order_qty = qty,
+            max_order_notional = notional, price_collar_pct = 0.05,
+            max_long_position = pos, max_short_position = pos,
+            max_gross_exposure = 1000000, max_orders_per_second = 100,
+            smp_mode = Types.CancelNewest
+          }) 1000000
+    fun order side kind p q =
+        Order.create { id = 1, client_id = client, symbol = "FIXTURE",
+          side = side, order_type = kind, time_in_force = Types.GTC,
+          price = p, qty = q, timestamp = 100 }
+    fun check eng ord = RiskEngine.validateOrder {
+        engine = eng, book = b, order = ord, timestamp = 100 }
+    val p = Types.priceScale
+    fun ice side q peak = order side (Types.Iceberg {price = p, peak_qty = peak}) p q
+    fun limit price q = order Types.Buy (Types.Limit {price = price}) price q
+    val eng = engine 100 100 100
+  in
+    TestFramework.assert ("Hidden quantity crosses quantity cap",
+      Result.isErr (check (engine 10 100 100) (ice Types.Buy 11 2)));
+    TestFramework.assert ("Hidden quantity crosses exact notional cap",
+      Result.isErr (check (engine 100 10 100) (ice Types.Buy 11 2)));
+    TestFramework.assert ("Hidden buy quantity crosses long position cap",
+      Result.isErr (check (engine 100 100 10) (ice Types.Buy 11 2)));
+    TestFramework.assert ("Hidden sell quantity crosses short position cap",
+      Result.isErr (check (engine 100 100 10) (ice Types.Sell 11 2)));
+    TestFramework.assert ("Exactly at all three caps is accepted",
+      Result.isOk (check (engine 10 10 10) (ice Types.Buy 10 2)));
+    TestFramework.assert ("Fixed point notional above cap by one tick",
+      Result.isErr (check (engine 100 10 100) (limit (10 * p + 1) 1)));
+    TestFramework.assert ("Exact fixed point notional cap is accepted",
+      Result.isOk (check (engine 100 10 100) (limit (10 * p) 1)));
+    TestFramework.assert ("Zero quantity rejected", Result.isErr (check eng (limit p 0)));
+    TestFramework.assert ("Negative quantity rejected", Result.isErr (check eng (limit p ~1)));
+    TestFramework.assert ("Zero priced limit rejected", Result.isErr (check eng (limit 0 1)));
+    TestFramework.assert ("Negative price rejected", Result.isErr (check eng (limit (~p) 1)));
+    TestFramework.assert ("Zero visible iceberg peak rejected",
+      Result.isErr (check eng (ice Types.Buy 10 0)));
+    TestFramework.assert ("Cancelled order rejected",
+      Result.isErr (check eng (Order.cancel (limit p 1) 100)));
+    TestFramework.assert ("Accepted iceberg accounts for total quantity",
+      case check eng (ice Types.Buy 10 2) of
+          Result.Err _ => false
+        | Result.Ok updated =>
+            TraderState.openExposure (valOf (RiskEngine.getTraderState updated client)) = 10);
+    TestFramework.assert ("Existing unpriced market representation unchanged",
+      Result.isOk (check eng (order Types.Buy Types.Market 0 1)));
+    TestFramework.assertEqualLargeInt ("Rejected candidate does not mutate old state",
+      0, TraderState.openExposure (valOf (RiskEngine.getTraderState eng client)))
+  end);
+
 val _ = TestFramework.reportSummary ();
