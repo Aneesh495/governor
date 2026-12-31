@@ -16,6 +16,9 @@ sig
   (* External manual order submission *)
   val submitOrder : sim -> Order.order -> (sim * Trade.trade list, string) Result.result
 
+  val cancelOrder : sim -> {symbol : Types.symbol_id, order_id : Types.order_id,
+    client_id : Types.client_id, timestamp : Types.timestamp_ns} -> (sim, string) Result.result
+
   (* Inspection *)
   val getBook : sim -> Types.symbol_id -> OrderBook.book option
   val getRiskState : sim -> Types.client_id -> TraderState.state option

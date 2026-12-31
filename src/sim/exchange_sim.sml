@@ -34,9 +34,6 @@ struct
   fun nextOrderId (s : sim) () : Types.order_id =
       let val id = !(#order_id_counter s) in #order_id_counter s := id + 1; id end
 
-  fun nextMatchId (s : sim) () : Types.match_id =
-      let val id = !(#match_id_counter s) in #match_id_counter s := id + 1; id end
-
   fun nextSeq (s : sim) () : Types.sequence_num =
       let val seq = !(#seq_counter s) in #seq_counter s := seq + 1; seq end
 
@@ -86,73 +83,121 @@ struct
                   Result.Err err => Result.err err
                 | Result.Ok riskAfterPreTrade =>
                     let
+                      val matchCursor = ref (!(#match_id_counter s))
+                      fun allocateMatch () =
+                          let val id = !matchCursor in matchCursor := id + 1; id end
                       val matchRes = Matcher.processOrder {
                         book = b,
                         order = ord,
                         policy = MatchingPolicy.Fifo,
-                        nextMatchId = nextMatchId s,
+                        nextMatchId = allocateMatch,
                         timestamp = ts
                       }
                       val updatedBook = #book matchRes
                       val trades = #trades matchRes
                       val finalOrd = #order matchRes
 
-                      (* Record events in journal *)
-                      val seq1 = nextSeq s ()
-                      val () = EventJournal.record (#journal s) (MarketDataEvent.OrderAdded {
-                        seq = seq1,
-                        symbol = sym,
-                        order_id = #id ord,
-                        side = #side ord,
-                        price = #price ord,
-                        qty = #initial_qty ord,
-                        timestamp = ts
-                      })
-
-                      val () = List.app (fn (t : Trade.trade) =>
-                        let
-                          val tSeq = nextSeq s ()
-                        in
-                          #total_trades_count s := !(#total_trades_count s) + 1;
-                          #total_volume_executed s := !(#total_volume_executed s) + #qty t;
-                          EventJournal.record (#journal s) (MarketDataEvent.OrderExecuted {
-                            seq = tSeq,
-                            symbol = sym,
-                            match_id = #match_id t,
-                            maker_order_id = #maker_order_id t,
-                            taker_order_id = #taker_order_id t,
-                            price = #price t,
-                            qty = #qty t,
-                            timestamp = ts
-                          })
-                        end) trades
-
-                      (* Update Risk Engine with trade fills *)
-                      val riskAfterTrades = List.foldl (fn (t, r) => RiskEngine.recordTradeExecution r t) riskAfterPreTrade trades
-                      val riskAfterTerminal = RiskEngine.finishOrder riskAfterTrades updatedBook finalOrd
-
-                      (* Update L1 feed *)
-                      val (updatedL1, _) = Level1Feed.updateBook (#l1_feed s) updatedBook ts
-
-                      (* Update BookManager *)
-                      val updatedMgr = BookManager.updateBook (#books s) updatedBook
-
-                      val updatedSim : sim = {
-                        books = updatedMgr,
-                        risk = riskAfterTerminal,
-                        l1_feed = updatedL1,
-                        journal = #journal s,
-                        traders = #traders s,
-                        order_id_counter = #order_id_counter s,
-                        match_id_counter = #match_id_counter s,
-                        seq_counter = #seq_counter s,
-                        total_trades_count = #total_trades_count s,
-                        total_volume_executed = #total_volume_executed s
-                      }
+                      (* Validate the whole synthetic execution batch before publishing
+                       * journal entries, counters, feed or book state. *)
+                      fun settle ([], risk) = Result.ok risk
+                        | settle (t :: rest, risk) =
+                            case RiskEngine.checkTradeExecution risk t of
+                                RiskEngine.Executed next => settle (rest, next)
+                              | RiskEngine.Replayed _ => Result.err "Unexpected replay from matcher"
+                              | RiskEngine.Rejected err => Result.err err
                     in
-                      Result.ok (updatedSim, trades)
+                      case settle (trades, riskAfterPreTrade) of
+                          Result.Err err => Result.err err
+                        | Result.Ok riskAfterTrades =>
+                          let
+                              val riskAfterTerminal = RiskEngine.finishOrder riskAfterTrades updatedBook finalOrd
+                              val () = #match_id_counter s := !matchCursor
+
+                              (* Record events in journal *)
+                              val seq1 = nextSeq s ()
+                              val () = EventJournal.record (#journal s) (MarketDataEvent.OrderAdded {
+                                seq = seq1,
+                                symbol = sym,
+                                order_id = #id ord,
+                                side = #side ord,
+                                price = #price ord,
+                                qty = #initial_qty ord,
+                                timestamp = ts
+                              })
+
+                              val () = List.app (fn (t : Trade.trade) =>
+                                let
+                                  val tSeq = nextSeq s ()
+                                in
+                                  #total_trades_count s := !(#total_trades_count s) + 1;
+                                  #total_volume_executed s := !(#total_volume_executed s) + #qty t;
+                                  EventJournal.record (#journal s) (MarketDataEvent.OrderExecuted {
+                                    seq = tSeq,
+                                    symbol = sym,
+                                    match_id = #match_id t,
+                                    maker_order_id = #maker_order_id t,
+                                    taker_order_id = #taker_order_id t,
+                                    price = #price t,
+                                    qty = #qty t,
+                                    timestamp = ts
+                                  })
+                                end) trades
+
+                              (* Update L1 feed *)
+                              val (updatedL1, _) = Level1Feed.updateBook (#l1_feed s) updatedBook ts
+
+                              (* Update BookManager *)
+                              val updatedMgr = BookManager.updateBook (#books s) updatedBook
+
+                              val updatedSim : sim = {
+                                books = updatedMgr,
+                                risk = riskAfterTerminal,
+                                l1_feed = updatedL1,
+                                journal = #journal s,
+                                traders = #traders s,
+                                order_id_counter = #order_id_counter s,
+                                match_id_counter = #match_id_counter s,
+                                seq_counter = #seq_counter s,
+                                total_trades_count = #total_trades_count s,
+                                total_volume_executed = #total_volume_executed s
+                              }
+                            in
+                              Result.ok (updatedSim, trades)
+                          end
                     end
       end
+
+  (* Cancel a resting order only for its owning synthetic client. A rejected
+   * request leaves the book, reservation and journal untouched. *)
+  fun cancelOrder (s : sim) {symbol, order_id, client_id, timestamp} =
+      case BookManager.getBook (#books s) symbol of
+          NONE => Result.err "Cancellation symbol not registered"
+        | SOME book =>
+            case OrderBook.findOrder book order_id of
+                NONE => Result.err "Cancellation order not found"
+              | SOME ord =>
+                  if #client_id ord <> client_id then Result.err "Cancellation client mismatch"
+                  else case OrderBook.cancelOrder book order_id timestamp of
+                      NONE => Result.err "Cancellation did not remove order"
+                    | SOME (_, updatedBook) =>
+                        case RiskEngine.releaseCancelled (#risk s) updatedBook ord of
+                            Result.Err err => Result.err err
+                          | Result.Ok updatedRisk =>
+                              let
+                                val (updatedL1, _) = Level1Feed.updateBook (#l1_feed s) updatedBook timestamp
+                                val updatedMgr = BookManager.updateBook (#books s) updatedBook
+                                val () = EventJournal.record (#journal s) (MarketDataEvent.OrderCancelled {
+                                  seq = nextSeq s (), symbol = symbol, order_id = order_id,
+                                  timestamp = timestamp })
+                              in
+                                Result.ok {
+                                  books = updatedMgr, risk = updatedRisk,
+                                  l1_feed = updatedL1, journal = #journal s, traders = #traders s,
+                                  order_id_counter = #order_id_counter s, match_id_counter = #match_id_counter s,
+                                  seq_counter = #seq_counter s, total_trades_count = #total_trades_count s,
+                                  total_volume_executed = #total_volume_executed s
+                                }
+                              end
 
   fun step (s : sim) (now : Types.timestamp_ns) : sim =
       let

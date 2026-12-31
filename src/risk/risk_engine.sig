@@ -21,6 +21,9 @@ sig
   } -> (engine, string) Result.result
 
   (* Post-trade state updates *)
+  datatype execution_result = Executed of engine | Replayed of engine | Rejected of string
+  val checkTradeExecution : engine -> Trade.trade -> execution_result
+  val releaseCancelled : engine -> OrderBook.book -> Order.order -> (engine, string) Result.result
   val recordTradeExecution : engine -> Trade.trade -> engine
   val finishOrder : engine -> OrderBook.book -> Order.order -> engine
 end
