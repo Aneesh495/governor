@@ -1,6 +1,6 @@
 # Reproducible local source kit
 
-The local Standard ML call-auction fixture can be exercised without an exchange, broker, credentials or real market traffic. A complete tracked-source allowlist covers 158 files, including every SML compilation unit, signatures, fixtures, tests, build files, supporting tools and documentation. GitHub workflow and Dependabot configuration are excluded. The repository's Markdown identifies its MIT license; there is no separate tracked LICENSE file in the current source, so the archive does not invent one.
+The local Standard ML call-auction fixture can be exercised without an exchange, broker, credentials or real market traffic. A complete tracked-source allowlist covers 160 files, including every SML compilation unit, signatures, fixtures, tests, build files, supporting tools and documentation. GitHub workflow and Dependabot configuration are excluded. The repository's Markdown identifies its MIT license; there is no separate tracked LICENSE file in the current source, so the archive does not invent one.
 
 From the checkout (MLton, Poly/ML, Python 3 and make installed):
 
@@ -14,6 +14,8 @@ python3 tools/package_source.py --verify
 make test
 make all
 python3 tools/verify_auction_cli.py bin/governor
+python3 tools/verify_risk_cli.py bin/governor
+./bin/governor --risk-receipt
 ./bin/governor --auction examples/auction_batch.csv
 ```
 

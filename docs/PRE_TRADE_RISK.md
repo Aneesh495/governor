@@ -97,3 +97,30 @@ owners, sides, quantity and price bounds, distinct and terminal matches.
 Synthetic Iceberg Cancellation traverses the actual matcher, replenishes the
 maker, cancels five remaining units, preserves another symbol with the same
 order ID, and checks journal and feed state. Run make test for the full suite.
+
+
+## Installed deterministic receipt
+
+After `make all`, run:
+
+```sh
+./bin/governor --risk-receipt
+python3 tools/verify_risk_cli.py bin/governor
+```
+
+The command emits one versioned JSON object from the **native** synthetic
+risk and exchange implementations. The fixture uses fixed invented symbols,
+order identities and timestamps. Its admission section probes aggregate
+position capacity (6 plus 5 rejected, 6 plus 4 accepted). A separately
+admitted instance verifies a match ID's exact replay and conflicting reuse.
+The lifecycle section executes a ten-unit iceberg with a three-unit visible
+peak, consumes five units in two fills, checks the exact five-unit residual
+and cancels it. A same-ID sibling in another symbol remains intact.
+The receipt records the native settled positions, original-price open
+commitments, journal events, and rejection controls. It does not model
+market demand, estimate execution performance or execute real orders.
+
+The independent installed verifier computes expected values from quantity,
+price and timeline arithmetic, compares every receipt field and verifies
+byte-identical repeated subprocess output and rejection of trailing or
+leading arguments. CI repeats this verifier on a detached source kit.

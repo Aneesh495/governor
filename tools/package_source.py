@@ -47,6 +47,7 @@ FILES = [
     ("src/cli/depth_ladder.sml", 0o644),
     ("src/cli/operator_console.sig", 0o644),
     ("src/cli/operator_console.sml", 0o644),
+    ("src/cli/risk_receipt.sml", 0o644),
     ("src/cli/trade_blotter.sig", 0o644),
     ("src/cli/trade_blotter.sml", 0o644),
     ("src/core/byte_buffer.sig", 0o644),
@@ -166,6 +167,7 @@ FILES = [
     ("tools/test_market_client.py", 0o644),
     ("tools/test_verify_clean_code.py", 0o644),
     ("tools/verify_auction_cli.py", 0o644),
+    ("tools/verify_risk_cli.py", 0o644),
     ("tools/verify_clean_code.py", 0o755),
     ("tools/visualize_depth.py", 0o644),
 ]

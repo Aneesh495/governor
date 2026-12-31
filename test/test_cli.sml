@@ -121,4 +121,18 @@ val _ = TestFramework.runSuite ("Operator Console Command Dispatcher Tests", fn 
     end
   end);
 
+val _ = TestFramework.runSuite ("Offline Risk Receipt Argument Boundary", fn () =>
+  let
+    val valid = CliArgs.parseArgs ["--risk-receipt"]
+    val invalid = CliArgs.parseArgs ["--risk-receipt", "--sim", "1"]
+    val invalid2 = CliArgs.parseArgs ["--symbol", "FIXTURE", "--risk-receipt"]
+  in
+    TestFramework.assert ("Receipt is a standalone mode",
+      case #mode valid of CliArgs.ModeRiskReceipt => true | _ => false);
+    TestFramework.assert ("Receipt rejects trailing arguments",
+      case #mode invalid of CliArgs.ModeInvalid _ => true | _ => false);
+    TestFramework.assert ("Receipt rejects leading arguments",
+      case #mode invalid2 of CliArgs.ModeInvalid _ => true | _ => false)
+  end);
+
 val _ = TestFramework.reportSummary ();
