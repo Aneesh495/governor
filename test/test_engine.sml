@@ -387,4 +387,62 @@ val _ = TestFramework.runSuite ("Call Auction Resting Order Index Invariants", f
     TestFramework.assertEqualInt ("Missing level is a no-op", 5, OrderBook.totalOrders (OrderBook.removeAskLevel b5 999))
   end);
 
+val _ = TestFramework.runSuite ("Call Auction Displayed Iceberg Conservation", fn () =>
+  let
+    fun add (b, id, side, kind, qty) =
+        OrderBook.insertOrder b (Order.create {
+          id = id, client_id = "DISPLAY", symbol = "BATCH",
+          side = side, order_type = kind, time_in_force = Types.GTC,
+          price = 100, qty = qty, timestamp = id
+        })
+    fun auction b = Auction.uncross {
+      book = b, reference_price = 100, nextMatchId = nextMatchId, timestamp = 1000
+    }
+    fun chosenIds side trades =
+        List.map (fn (t : Trade.trade) =>
+          if side = Types.Buy then #taker_order_id t else #maker_order_id t) trades
+    fun checkSide side =
+        let
+          val other = if side = Types.Buy then Types.Sell else Types.Buy
+          val start = add (OrderBook.create "BATCH", 1, side, Types.Iceberg {price = 100, peak_qty = 3}, 10)
+          val queued = add (start, 2, side, Types.Limit {price = 100}, 2)
+          val first = auction (add (queued, 3, other, Types.Limit {price = 100}, 3))
+          val b1 = #book first
+          val restored = OrderBook.findOrder b1 1
+          val second = auction (add (b1, 4, other, Types.Limit {price = 100}, 4))
+          val b2 = #book second
+          val finalIceberg = OrderBook.findOrder b2 1
+          val suffix = if side = Types.Buy then "bid" else "ask"
+        in
+          TestFramework.assertEqualLargeInt ("Displayed first auction " ^ suffix, 3, #cleared_volume first);
+          TestFramework.assert ("Iceberg survives exhaustion " ^ suffix, Option.isSome restored);
+          TestFramework.assert ("Replenished peak and hidden remainder " ^ suffix,
+            case restored of NONE => false | SOME ord =>
+              #leaves_qty ord = 3 andalso #hidden_qty ord = 4 andalso #cum_qty ord = 3);
+          TestFramework.assertEqualInt ("Two resting orders after first auction " ^ suffix, 2, OrderBook.totalOrders b1);
+          TestFramework.assertEqualLargeInt ("Second auction exact volume " ^ suffix, 4, #cleared_volume second);
+          TestFramework.assert ("Replenished slice joins the price queue tail " ^ suffix,
+            chosenIds side (#trades second) = [2, 1]);
+          TestFramework.assert ("Remaining visible plus hidden plus executed equals initial " ^ suffix,
+            case finalIceberg of NONE => false | SOME ord =>
+              #leaves_qty ord = 1 andalso #hidden_qty ord = 4 andalso #cum_qty ord = 5 andalso
+              #initial_qty ord = #leaves_qty ord + #hidden_qty ord + #cum_qty ord);
+          TestFramework.assertEqualInt ("Second auction leaves one real resting ID " ^ suffix, 1, OrderBook.totalOrders b2)
+        end
+    val b = add (OrderBook.create "BATCH", 8, Types.Buy, Types.Iceberg {price = 100, peak_qty = 3}, 10)
+    val excess = add (b, 9, Types.Sell, Types.Limit {price = 100}, 7)
+    val first = auction excess
+    val f = #book first
+  in
+    checkSide Types.Buy;
+    checkSide Types.Sell;
+    TestFramework.assertEqualLargeInt ("Hidden quantity cannot increase current displayed clearing", 3, #cleared_volume first);
+    TestFramework.assertEqualLargeInt ("Actual trade sum equals displayed clearing", 3,
+      List.foldl (fn (t : Trade.trade, acc) => #qty t + acc) 0 (#trades first));
+    TestFramework.assert ("Opposite residual and replenished peak both survive",
+      case (OrderBook.findOrder f 8, OrderBook.findOrder f 9) of
+          (SOME buy, SOME sell) => #leaves_qty buy = 3 andalso #hidden_qty buy = 4 andalso #leaves_qty sell = 4
+        | _ => false)
+  end);
+
 val _ = TestFramework.reportSummary ();
