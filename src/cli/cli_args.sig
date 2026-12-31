@@ -8,6 +8,7 @@ sig
       ModeConsole
     | ModeSim of { ticks : int }
     | ModeBenchmark of { order_count : int }
+    | ModeAuction of { file : string }
     | ModeTest
     | ModeHelp
 

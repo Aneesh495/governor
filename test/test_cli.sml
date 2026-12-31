@@ -76,6 +76,8 @@ val _ = TestFramework.runSuite ("CLI Arguments Parser Tests", fn () =>
     val opts1 = CliArgs.parseArgs ["--sim", "500"]
     val opts2 = CliArgs.parseArgs ["--benchmark", "10000"]
     val opts3 = CliArgs.parseArgs ["--test"]
+    val opts4 = CliArgs.parseArgs ["--auction", "fixture.csv"]
+    val opts5 = CliArgs.parseArgs ["--auction"]
   in
     case #mode opts1 of
         CliArgs.ModeSim { ticks } => TestFramework.assertEqualInt ("Sim ticks parsed as 500", 500, ticks)
@@ -87,7 +89,15 @@ val _ = TestFramework.runSuite ("CLI Arguments Parser Tests", fn () =>
 
     case #mode opts3 of
         CliArgs.ModeTest => TestFramework.assert ("Opts3 mode is ModeTest", true)
-      | _ => TestFramework.assert ("Opts3 mode is ModeTest", false)
+      | _ => TestFramework.assert ("Opts3 mode is ModeTest", false);
+
+    case #mode opts4 of
+        CliArgs.ModeAuction { file } => TestFramework.assertEqualString ("Auction fixture parsed", "fixture.csv", file)
+      | _ => TestFramework.assert ("Auction mode", false);
+
+    case #mode opts5 of
+        CliArgs.ModeAuction { file } => TestFramework.assertEqualString ("Missing file stays in auction mode", "", file)
+      | _ => TestFramework.assert ("Missing file cannot enter console", false)
   end);
 
 val _ = TestFramework.runSuite ("Operator Console Command Dispatcher Tests", fn () =>

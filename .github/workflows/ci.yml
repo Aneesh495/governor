@@ -61,3 +61,6 @@ jobs:
 
       - name: Execute Simulation Sanity Run
         run: ./bin/governor --sim 100
+
+      - name: Verify installed local auction receipts
+        run: python3 tools/verify_auction_cli.py bin/governor
