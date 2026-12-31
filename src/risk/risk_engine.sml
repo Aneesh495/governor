@@ -19,6 +19,12 @@ struct
   end
   structure OrderMap = RedBlackMapFn (OrderKey)
 
+  structure MatchKey = struct
+    type ord_key = Types.match_id
+    val compare = LargeInt.compare
+  end
+  structure MatchMap = RedBlackMapFn (MatchKey)
+
   type reservation = {
     client : Types.client_id,
     side : Types.side,
@@ -29,13 +35,17 @@ struct
   type engine = {
     limits_map : RiskLimits.limits ClientMap.map,
     state_map : TraderState.state ClientMap.map,
-    reservations : reservation OrderMap.map
+    reservations : reservation OrderMap.map,
+    executions : Trade.trade MatchMap.map
   }
+
+  datatype execution_result = Executed of engine | Replayed of engine | Rejected of string
 
   fun create () : engine = {
       limits_map = ClientMap.empty,
       state_map = ClientMap.empty,
-      reservations = OrderMap.empty
+      reservations = OrderMap.empty,
+      executions = MatchMap.empty
     }
 
   fun registerClient (eng : engine) (clientId : Types.client_id)
@@ -48,7 +58,8 @@ struct
         {
           limits_map = ClientMap.insert (#limits_map eng, clientId, lim),
           state_map = ClientMap.insert (#state_map eng, clientId, state),
-          reservations = #reservations eng
+          reservations = #reservations eng,
+          executions = #executions eng
         }
       end
 
@@ -89,7 +100,8 @@ struct
         limits_map = #limits_map eng,
         state_map = ClientMap.insert (#state_map eng, client,
           applyExposure state reservations client),
-        reservations = reservations
+        reservations = reservations,
+        executions = #executions eng
       }
 
   fun validateOrder { engine = eng, book, order = ord, timestamp } : (engine, string) Result.result =
@@ -160,9 +172,9 @@ struct
         remaining = #remaining r - qty
       })
 
-  (* A trade reduces both exact reservations at their original submitted
-   * limit prices. Settlement cash uses the actual execution price. *)
-  fun recordTradeExecution (eng : engine) (t : Trade.trade) : engine =
+  (* Match IDs are global within one synthetic simulator. Exact replay is a
+   * no-op; conflicting reuse is rejected before inspecting current orders. *)
+  fun checkTradeExecution (eng : engine) (t : Trade.trade) : execution_result =
       let
         val sym = #symbol t
         val makerKey = (sym, #maker_order_id t)
@@ -173,7 +185,10 @@ struct
         val price = #price t
         fun valid (r : reservation) client side =
             #client r = client andalso #side r = side andalso
-            qty > 0 andalso qty <= #remaining r andalso price > 0
+            qty > 0 andalso qty <= #remaining r andalso price > 0 andalso
+            (#price r = 0 orelse
+             (case side of Types.Buy => price <= #price r
+                         | Types.Sell => price >= #price r))
         fun apply eng client side reservations =
             case getTraderState eng client of
                 NONE => eng
@@ -181,21 +196,61 @@ struct
                   withState eng client
                     (TraderState.updatePositionOnTrade state sym side qty price) reservations
       in
-        if makerKey = takerKey then eng
-        else case (OrderMap.find (#reservations eng, makerKey),
-                   OrderMap.find (#reservations eng, takerKey)) of
-            (SOME maker, SOME taker) =>
-              if valid maker (#maker_client_id t) makerSide andalso
-                 valid taker (#taker_client_id t) takerSide then
-                let
-                  val remaining = deduct (deduct (#reservations eng) makerKey maker qty)
-                    takerKey taker qty
-                  val afterMaker = apply eng (#maker_client_id t) makerSide remaining
-                in
-                  apply afterMaker (#taker_client_id t) takerSide remaining
-                end
-              else eng
-          | _ => eng
+        case MatchMap.find (#executions eng, #match_id t) of
+            SOME previous =>
+              if previous = t then Replayed eng else Rejected "Conflicting execution identity"
+          | NONE =>
+              if #match_id t <= 0 orelse makerKey = takerKey then
+                Rejected "Invalid execution identity"
+              else case (OrderMap.find (#reservations eng, makerKey),
+                         OrderMap.find (#reservations eng, takerKey)) of
+                  (SOME maker, SOME taker) =>
+                    if valid maker (#maker_client_id t) makerSide andalso
+                       valid taker (#taker_client_id t) takerSide andalso
+                       Option.isSome (getTraderState eng (#maker_client_id t)) andalso
+                       Option.isSome (getTraderState eng (#taker_client_id t)) then
+                      let
+                        val remaining = deduct (deduct (#reservations eng) makerKey maker qty)
+                          takerKey taker qty
+                        val afterMaker = apply eng (#maker_client_id t) makerSide remaining
+                        val afterTaker = apply afterMaker (#taker_client_id t) takerSide remaining
+                      in
+                        Executed {
+                          limits_map = #limits_map afterTaker,
+                          state_map = #state_map afterTaker,
+                          reservations = #reservations afterTaker,
+                          executions = MatchMap.insert (#executions eng, #match_id t, t)
+                        }
+                      end
+                    else Rejected "Execution disagrees with reserved order"
+                | _ => Rejected "Execution has no matching reservation"
+      end
+
+  (* Compatibility for callers that only need the resulting snapshot. *)
+  fun recordTradeExecution eng t =
+      case checkTradeExecution eng t of
+          Executed updated => updated
+        | Replayed previous => previous
+        | Rejected _ => eng
+
+  (* Cancellation uses the active resting record, not its zeroed cancelled
+   * representation, so visible and hidden quantities reconcile exactly. *)
+  fun releaseCancelled (eng : engine) (book : OrderBook.book) (ord : Order.order) =
+      let
+        val client = #client_id ord
+        val key = (#symbol ord, #id ord)
+      in
+        if OrderBook.symbol book <> #symbol ord orelse
+           Option.isSome (OrderBook.findOrder book (#id ord)) orelse
+           not (Order.isActive ord) then Result.err "Cancellation has not removed an active order"
+        else case (OrderMap.find (#reservations eng, key), getTraderState eng client) of
+            (SOME r, SOME state) =>
+              if #client r = client andalso #side r = #side ord andalso
+                 #price r = #price ord andalso
+                 #remaining r = #leaves_qty ord + #hidden_qty ord then
+                Result.ok (withState eng client state (OrderMap.delete (#reservations eng, key)))
+              else Result.err "Cancellation disagrees with reserved order"
+          | _ => Result.err "Cancellation has no matching reservation"
       end
 
   (* The matcher may terminate an incoming order with an unfilled residual.

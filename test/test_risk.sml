@@ -311,6 +311,13 @@ val _ = TestFramework.runSuite ("Synthetic Execution Identity", fn () =>
     TestFramework.assertEqualLargeInt ("First identity settles taker once", 2,
       TraderState.getPosition (state after "TAKER") "X");
     unchanged "Identical execution replay does not consume residual" original;
+    TestFramework.assert ("Checked replay is explicit",
+      case RiskEngine.checkTradeExecution after original of
+          RiskEngine.Replayed _ => true | _ => false);
+    TestFramework.assert ("Checked conflict is explicit",
+      case RiskEngine.checkTradeExecution after
+        (trade 7 "MAKER" "TAKER" Types.Buy 3 (2*p) 101) of
+          RiskEngine.Rejected _ => true | _ => false);
     unchanged "Conflicting quantity under same identity is rejected"
       (trade 7 "MAKER" "TAKER" Types.Buy 3 (2*p) 101);
     unchanged "Conflicting timestamp under same identity is rejected"
@@ -333,6 +340,16 @@ val _ = TestFramework.runSuite ("Synthetic Execution Identity", fn () =>
       TestFramework.assertEqualLargeInt ("Distinct valid match still settles", 5,
         TraderState.getPosition (state next "TAKER") "X");
       TestFramework.assert ("Original settled snapshot is unchanged", snapshot after = expected);
+      let
+        val done = RiskEngine.recordTradeExecution next
+          (trade 9 "MAKER" "TAKER" Types.Buy 5 (2*p) 103)
+      in
+        TestFramework.assertEqualLargeInt ("Terminal match consumes entire remaining reservation", 0,
+          TraderState.openExposure (state done "TAKER"));
+        TestFramework.assert ("Completed execution remains explicitly replayable",
+          case RiskEngine.checkTradeExecution done original of
+              RiskEngine.Replayed _ => true | _ => false)
+      end;
       TestFramework.assertEqualLargeInt ("Unsettled input snapshot unchanged", 0,
         TraderState.getPosition (state admitted "TAKER") "X")
     end

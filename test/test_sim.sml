@@ -167,4 +167,81 @@ val _ = TestFramework.runSuite ("Simulation Commitment Lifecycle", fn () =>
       OrderBook.totalOrders (valOf (ExchangeSim.getBook last "FIXTURE")))
   end);
 
+val _ = TestFramework.runSuite ("Synthetic Iceberg Cancellation", fn () =>
+  let
+    val p = Types.priceScale
+    val empty = ExchangeSim.addSymbol (ExchangeSim.create ()) "ICE"
+    val initial = ExchangeSim.addSymbol empty "OTHER"
+    fun order id client symbol side kind price qty = Order.create {
+      id = id, client_id = client, symbol = symbol, side = side, order_type = kind,
+      time_in_force = Types.GTC, price = price, qty = qty, timestamp = 100 }
+    fun submit sim ord = Result.unwrap (ExchangeSim.submitOrder sim ord)
+    fun exposure sim client = TraderState.openExposure
+      (valOf (ExchangeSim.getRiskState sim client))
+    fun pos sim client = TraderState.getPosition
+      (valOf (ExchangeSim.getRiskState sim client)) "ICE"
+    fun cancel sim client sym id = ExchangeSim.cancelOrder sim {
+      symbol = sym, order_id = id, client_id = client, timestamp = 200 }
+    val ice = order 42 "SELLER" "ICE" Types.Sell
+      (Types.Iceberg {price = 2*p, peak_qty = 3}) (2*p) 10
+    val (first, _) = submit initial ice
+    val other = order 42 "SELLER" "OTHER" Types.Sell
+      (Types.Limit {price = p}) p 4
+    val (second, _) = submit first other
+    val buy = order 43 "BUYER" "ICE" Types.Buy
+      (Types.Limit {price = 3*p}) (3*p) 5
+    val (filled, trades) = submit second buy
+    val book = valOf (ExchangeSim.getBook filled "ICE")
+    val maker = valOf (OrderBook.findOrder book 42)
+    val journalBefore = EventJournal.size (ExchangeSim.getJournal filled)
+    val tradeCountBefore = ExchangeSim.totalTrades filled
+    val volumeBefore = ExchangeSim.totalVolume filled
+    val wrong = cancel filled "BUYER" "ICE" 42
+    val missing = cancel filled "SELLER" "ICE" 99
+    val wrongSymbol = cancel filled "SELLER" "ABSENT" 42
+    val unchangedJournal = EventJournal.size (ExchangeSim.getJournal filled) = journalBefore
+    val cancelled = Result.unwrap (cancel filled "SELLER" "ICE" 42)
+    val again = cancel cancelled "SELLER" "ICE" 42
+    val finalBook = valOf (ExchangeSim.getBook cancelled "ICE")
+    val latest = EventJournal.latest (ExchangeSim.getJournal cancelled)
+  in
+    TestFramework.assertEqualLargeInt ("Initial iceberg includes hidden quantity", 20,
+      exposure first "SELLER");
+    TestFramework.assertEqualInt ("Replenished maker generates two executions", 2, List.length trades);
+    TestFramework.assertEqualLargeInt ("Iceberg retains five exact remaining units", 5,
+      #leaves_qty maker + #hidden_qty maker);
+    TestFramework.assertEqualLargeInt ("Iceberg remains partially hidden after replenishment", 4,
+      #hidden_qty maker);
+    TestFramework.assertEqualLargeInt ("Two-symbol remaining commitment after partial fill", 14,
+      exposure filled "SELLER");
+    TestFramework.assert ("Wrong client cancellation rejected", Result.isErr wrong);
+    TestFramework.assert ("Missing order cancellation rejected", Result.isErr missing);
+    TestFramework.assert ("Unknown symbol cancellation rejected", Result.isErr wrongSymbol);
+    TestFramework.assert ("Rejected cancellations leave journal unchanged", unchangedJournal);
+    TestFramework.assert ("Cancellation removes resting iceberg identity",
+      not (Option.isSome (OrderBook.findOrder finalBook 42)));
+    TestFramework.assert ("Earlier persistent book remains unchanged",
+      Option.isSome (OrderBook.findOrder book 42));
+    TestFramework.assertEqualLargeInt ("Cancellation releases only exact hidden and visible residual", 4,
+      exposure cancelled "SELLER");
+    TestFramework.assert ("Other symbol keeps same order ID",
+      Option.isSome (OrderBook.findOrder (valOf (ExchangeSim.getBook cancelled "OTHER")) 42));
+    TestFramework.assertEqualLargeInt ("Cancellation does not reverse settled position", ~5,
+      pos cancelled "SELLER");
+    TestFramework.assertEqualLargeInt ("Buyer position is unchanged", 5, pos cancelled "BUYER");
+    TestFramework.assert ("Repeated cancel is rejected", Result.isErr again);
+    TestFramework.assertEqualInt ("Exactly one cancellation event was appended", journalBefore + 1,
+      EventJournal.size (ExchangeSim.getJournal cancelled));
+    TestFramework.assert ("Journal records exact cancelled identity",
+      case latest of SOME (MarketDataEvent.OrderCancelled {symbol, order_id, ...}) =>
+        symbol = "ICE" andalso order_id = 42 | _ => false);
+    TestFramework.assertEqualInt ("No synthetic execution created by cancellation",
+      tradeCountBefore, ExchangeSim.totalTrades cancelled);
+    TestFramework.assertEqualLargeInt ("No volume change from cancellation",
+      volumeBefore, ExchangeSim.totalVolume cancelled);
+    TestFramework.assert ("Top-of-book ask removed",
+      case Level1Feed.getBBO (ExchangeSim.getL1Feed cancelled) "ICE" of
+          SOME bbo => #ask_price bbo = NONE | NONE => false)
+  end);
+
 val _ = TestFramework.reportSummary ();

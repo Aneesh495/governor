@@ -54,8 +54,26 @@ compares the exact unrounded amount. The map is persistent; this implementation
 scans the reservations to derive sums and does not claim constant-time risk
 lookup or production throughput.
 
+The simulator supports owner-checked cancellation of a resting order. Before
+publishing a cancellation event, the removed book record must agree with its
+reservation by client, side, original price and full visible plus hidden
+remaining quantity. Settlement is not reversed; other symbols and orders are
+untouched. Invalid or repeated cancellations do not append journal entries.
+
+Each accepted synthetic execution has a global match ID and an immutable
+full record. Exact replay returns the previous risk snapshot even after both
+reservations are exhausted; conflicting reuse is rejected before checking
+current orders. New executions must match both reservations, their owners,
+directions, remaining quantity and submitted price bounds (except the
+existing zero-priced market representation). The simulator checks the entire
+batch against provisional risk snapshots before committing its match-ID
+cursor, counters, event journal, book and L1 update. The persistent execution
+index grows with accepted synthetic matches; it is not a durable external
+replay service, and the simulator's journal and counters remain shared mutable
+objects rather than immutable historical snapshots.
+
 This does not implement a general external cancel/replace reconciliation
-protocol, exactly-once external execution replay, reference marks for
+protocol, durable exactly-once external execution replay, reference marks for
 settled positions, cash sufficiency or price collars. A real gross
 portfolio measure needs reference prices; an unpriced market order has
 no guaranteed execution notional. Circuit breaker code is separate.
@@ -74,4 +92,8 @@ release and terminal IOC/FOK/post-only/market outcomes through ExchangeSim.
 The bounded fill-subset oracle independently enumerates every subset of
 accepted orders for 1,296 four-order sequences, checks each subsequent
 admission including rejected prefixes, and compares 5,184 decisions.
-Run make test for the full suite.
+Synthetic Execution Identity exercises replay and conflicting IDs, invalid
+owners, sides, quantity and price bounds, distinct and terminal matches.
+Synthetic Iceberg Cancellation traverses the actual matcher, replenishes the
+maker, cancels five remaining units, preserves another symbol with the same
+order ID, and checks journal and feed state. Run make test for the full suite.
