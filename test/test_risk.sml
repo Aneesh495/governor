@@ -217,4 +217,65 @@ val _ = TestFramework.runSuite ("Outstanding Commitment Limits", fn () =>
       0, TraderState.openExposure (valOf (RiskEngine.getTraderState base "A")))
   end);
 
+val _ = TestFramework.runSuite ("Independent Bounded Fill-Subset Oracle", fn () =>
+  let
+    val scale = Types.priceScale
+    val client = "ORACLE"
+    val symbol = "X"
+    val book = OrderBook.create symbol
+    val limits = RiskLimits.create {
+      client_id = client, max_order_qty = 10, max_order_notional = 100,
+      price_collar_pct = 0.05, max_long_position = 4, max_short_position = 4,
+      max_gross_exposure = 8, max_orders_per_second = 1000,
+      smp_mode = Types.CancelNewest }
+    val base = RiskEngine.registerClient (RiskEngine.create ()) client limits 1000
+    val choices : (Types.side * Types.qty * Types.price) list =
+      [(Types.Buy, 1, scale), (Types.Buy, 2, scale div 2),
+       (Types.Buy, 3, scale + scale div 2),
+       (Types.Sell, 1, scale), (Types.Sell, 2, scale div 2),
+       (Types.Sell, 3, scale + scale div 2)]
+    fun signed (Types.Buy, qty, _) = qty
+      | signed (Types.Sell, qty, _) = ~qty
+    fun subsets [] = [0]
+      | subsets (order :: rest) =
+          let val prior = subsets rest
+          in prior @ List.map (fn p => p + signed order) prior end
+    fun allowed orders =
+        List.all (fn p => p >= ~4 andalso p <= 4) (subsets orders)
+        andalso List.foldl (fn ((_, qty, price), amount) => amount + qty * price)
+          0 orders <= 8 * scale
+    val checked = ref 0
+    val mismatches = ref 0
+    fun checkSequence seq =
+      let
+        fun run ([], _, _, _) = ()
+          | run ((item as (side, qty, price)) :: rest, eng, accepted, oid) =
+              let
+                val proposed = item :: accepted
+                val ord = Order.create {
+                  id = oid, client_id = client, symbol = symbol, side = side,
+                  order_type = Types.Limit {price = price}, time_in_force = Types.GTC,
+                  price = price, qty = qty, timestamp = 100 }
+                val expected = allowed proposed
+                val result = RiskEngine.validateOrder {
+                  engine = eng, book = book, order = ord, timestamp = 100 }
+                val () = checked := !checked + 1
+                val () = if expected = Result.isOk result then ()
+                         else mismatches := !mismatches + 1
+              in
+                case result of
+                    Result.Ok next => run (rest, next, proposed, oid + 1)
+                  | Result.Err _ => run (rest, eng, accepted, oid + 1)
+              end
+      in
+        run (seq, base, [], 1)
+      end
+    fun enumerate 0 prefix = checkSequence prefix
+      | enumerate n prefix = List.app (fn x => enumerate (n-1) (x :: prefix)) choices
+    val () = enumerate 4 []
+  in
+    TestFramework.assertEqualInt ("Literal subset admission comparisons", 5184, !checked);
+    TestFramework.assertEqualInt ("No independent subset oracle mismatches", 0, !mismatches)
+  end);
+
 val _ = TestFramework.reportSummary ();

@@ -71,4 +71,7 @@ representation, and immutable input state. The Outstanding Commitment Limits sui
 client/symbol isolation, duplicate identities, and fractional aggregate
 caps. Simulation Commitment Lifecycle exercises original-price partial-fill
 release and terminal IOC/FOK/post-only/market outcomes through ExchangeSim.
+The bounded fill-subset oracle independently enumerates every subset of
+accepted orders for 1,296 four-order sequences, checks each subsequent
+admission including rejected prefixes, and compares 5,184 decisions.
 Run make test for the full suite.
