@@ -9,6 +9,8 @@ struct
     | ModeSim of { ticks : int }
     | ModeBenchmark of { order_count : int }
     | ModeAuction of { file : string }
+    | ModeRiskReceipt
+    | ModeInvalid of string
     | ModeTest
     | ModeHelp
 
@@ -30,6 +32,8 @@ struct
       "  --console               Start interactive operator console (default)\n" ^
       "  --sim <TICKS>           Run headless simulation for N ticks\n" ^
       "  --benchmark <COUNT>     Run matching engine benchmark with N orders\n" ^
+      "  --auction <FILE>        Run a local synthetic call-auction fixture\n" ^
+      "  --risk-receipt          Emit a fixed offline synthetic risk lifecycle receipt\n" ^
       "  --test                  Run comprehensive test suite\n" ^
       "  --symbol <SYM>          Add symbol to trading universe (can be repeated)\n" ^
       "  --log <FILE>            Output event journal to file\n" ^
@@ -71,6 +75,10 @@ struct
           | loop (_ :: rest, opts) =
               loop (rest, opts)
       in
-        loop (args, defaultOptions)
+        if args = ["--risk-receipt"] then
+          { mode = ModeRiskReceipt, symbols = [], log_file = NONE }
+        else if List.exists (fn arg => arg = "--risk-receipt") args then
+          { mode = ModeInvalid "--risk-receipt must be used alone", symbols = [], log_file = NONE }
+        else loop (args, defaultOptions)
       end
 end

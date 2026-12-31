@@ -109,6 +109,7 @@ src/cli/operator_console.sml
 src/cli/cli_args.sig
 src/cli/cli_args.sml
 src/cli/auction_replay.sml
+src/cli/risk_receipt.sml
 
 src/main.sml
 src/run.sml

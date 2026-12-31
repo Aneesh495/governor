@@ -125,6 +125,10 @@ struct
         case #mode opts of
             CliArgs.ModeHelp =>
               (print (CliArgs.usageString "governor"); OS.Process.success)
+          | CliArgs.ModeRiskReceipt =>
+              (RiskReceipt.run (); OS.Process.success)
+          | CliArgs.ModeInvalid err =>
+              (TextIO.output (TextIO.stdErr, err ^ "\n"); OS.Process.failure)
           | CliArgs.ModeAuction { file } =>
               ((AuctionReplay.run file; OS.Process.success)
                handle ex => (TextIO.output (TextIO.stdErr, "Auction input rejected: " ^ exnMessage ex ^ "\n");

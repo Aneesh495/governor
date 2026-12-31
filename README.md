@@ -17,6 +17,13 @@
 
 ---
 
+## Offline risk receipt
+
+Run `make all` then `./bin/governor --risk-receipt` to inspect the deterministic
+synthetic reservation, execution replay and iceberg cancellation lifecycle.
+Verify the installed output with `python3 tools/verify_risk_cli.py bin/governor`.
+No live exchange, credentials or funds are involved. See [risk invariants](docs/PRE_TRADE_RISK.md).
+
 ## Overview
 
 Governor is a local matching-engine, risk-rule and multi-symbol market simulation prototype. It is engineered entirely in Standard ML (SML 97), leveraging the language's strong static type system, algebraic data types, strict immutability, pattern matching, and whole-program optimizing compilation via MLton.

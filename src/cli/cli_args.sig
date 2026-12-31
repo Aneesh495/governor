@@ -9,6 +9,8 @@ sig
     | ModeSim of { ticks : int }
     | ModeBenchmark of { order_count : int }
     | ModeAuction of { file : string }
+    | ModeRiskReceipt
+    | ModeInvalid of string
     | ModeTest
     | ModeHelp
 

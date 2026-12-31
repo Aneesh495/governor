@@ -65,6 +65,9 @@ jobs:
       - name: Verify installed local auction receipts
         run: python3 tools/verify_auction_cli.py bin/governor
 
+      - name: Verify installed offline risk receipt
+        run: python3 tools/verify_risk_cli.py bin/governor
+
       - name: Rebuild and verify a detached source archive
         run: |
           set -eu
@@ -86,6 +89,7 @@ jobs:
           make test
           make all
           python3 tools/verify_auction_cli.py bin/governor
+          python3 tools/verify_risk_cli.py bin/governor
           python3 tools/package_source.py "$RUNNER_TEMP/governor-c.tar"
           cmp "$RUNNER_TEMP/governor-a.tar" "$RUNNER_TEMP/governor-c.tar"
 
