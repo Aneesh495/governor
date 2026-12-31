@@ -204,4 +204,138 @@ val _ = TestFramework.runSuite ("Call Auction Full Depth Tests", fn () =>
     TestFramework.assertEqualLargeInt ("Deep ask imbalance", 0, askImb)
   end);
 
+
+fun literalIndicativePrice (b : OrderBook.book) (refP : Types.price)
+      : (Types.price * Types.qty * Types.qty) option =
+      let
+        (* Auction clearing uses all levels, not the market-data display cap. *)
+        val allBids = OrderBook.topBids b (OrderBook.bidDepth b)
+        val allAsks = OrderBook.topAsks b (OrderBook.askDepth b)
+      in
+        case (allBids, allAsks) of
+            ([], _) => NONE
+          | (_, []) => NONE
+          | _ =>
+              let
+                (* Collect unique candidate price levels *)
+                val bidPrices = List.map #1 allBids
+                val askPrices = List.map #1 allAsks
+                val allPrices =
+                    List.foldl (fn (p, acc) => if List.exists (fn x => x = p) acc then acc else p :: acc)
+                               bidPrices askPrices
+
+                fun evalPrice candidateP =
+                    let
+                      (* Cumulative demand at candidateP: all bids with price >= candidateP *)
+                      val cumBid =
+                          List.foldl (fn ((p, q, _), acc) => if p >= candidateP then acc + q else acc) 0 allBids
+
+                      (* Cumulative supply at candidateP: all asks with price <= candidateP *)
+                      val cumAsk =
+                          List.foldl (fn ((p, q, _), acc) => if p <= candidateP then acc + q else acc) 0 allAsks
+
+                      val execVol = if cumBid < cumAsk then cumBid else cumAsk
+                      val imbalance = LargeInt.abs (cumBid - cumAsk)
+                      val distFromRef = LargeInt.abs (candidateP - refP)
+                    in
+                      (candidateP, execVol, imbalance, distFromRef)
+                    end
+
+                val candidates = List.map evalPrice allPrices
+                val validCandidates = List.filter (fn (_, vol, _, _) => vol > 0) candidates
+              in
+                case validCandidates of
+                    [] => NONE
+                  | first :: rest =>
+                      let
+                        fun isBetter ((p1, v1, imb1, d1), (p2, v2, imb2, d2)) =
+                            if v1 > v2 then true
+                            else if v1 < v2 then false
+                            else if imb1 < imb2 then true
+                            else if imb1 > imb2 then false
+                            else if d1 < d2 then true
+                            else false
+
+                        val (bestP, bestVol, bestImb, _) =
+                            List.foldl (fn (c, best) => if isBetter (c, best) then c else best) first rest
+                      in
+                        SOME (bestP, bestVol, bestImb)
+                      end
+              end
+      end
+
+val _ = TestFramework.runSuite ("Call Auction Price Sweep Oracle", fn () =>
+  let
+    fun digit (n, 0) = n mod 3
+      | digit (n, k) = digit (n div 3, k - 1)
+    fun makeBook code =
+        let
+          fun add (i, b) =
+              let
+                val qty = digit (code, i)
+                val p = LargeInt.fromInt (100 + (i mod 3) * 10)
+                val side = if i < 3 then Types.Buy else Types.Sell
+              in
+                if qty = 0 then b
+                else OrderBook.insertOrder b (Order.create {
+                  id = LargeInt.fromInt (i + 1), client_id = "ORACLE", symbol = "TEST",
+                  side = side, order_type = Types.Limit { price = p },
+                  time_in_force = Types.GTC, price = p, qty = LargeInt.fromInt qty, timestamp = 1
+                })
+              end
+        in List.foldl add (OrderBook.create "TEST") (List.tabulate (6, fn i => i)) end
+    val refs = List.map LargeInt.fromInt [95, 100, 105, 110, 115, 120, 125]
+    fun exact code =
+        let val b = makeBook code
+        in List.all (fn p => Auction.calculateIndicativePrice b p = literalIndicativePrice b p) refs end
+  in
+    TestFramework.assert ("5103 literal auction results, sparse depths and ties",
+                          List.all exact (List.tabulate (729, fn i => i)))
+  end);
+
+val _ = TestFramework.runSuite ("Call Auction Price Sweep Measurement", fn () =>
+  let
+    fun bookAt n =
+        let
+          fun add (i, b) =
+              let
+                val p = LargeInt.fromInt (10000 + (i mod n) * 2 + (if i < n then 1 else 0))
+                val side = if i < n then Types.Buy else Types.Sell
+              in
+                OrderBook.insertOrder b (Order.create {
+                  id = LargeInt.fromInt (i + 1), client_id = "BENCH", symbol = "TEST",
+                  side = side, order_type = Types.Limit { price = p },
+                  time_in_force = Types.GTC, price = p, qty = LargeInt.fromInt (i mod 17 + 1), timestamp = 1
+                })
+              end
+        in List.foldl add (OrderBook.create "TEST") (List.tabulate (2 * n, fn i => i)) end
+    fun elapsed f =
+        let
+          val start = Time.now ()
+          val result = f ()
+          val micros = Time.toMicroseconds (Time.- (Time.now (), start))
+        in (result, micros) end
+    fun measure n =
+        let
+          val b = bookAt n
+          val p = LargeInt.fromInt (10000 + n)
+          fun literal () = literalIndicativePrice b p
+          fun sweep () = Auction.calculateIndicativePrice b p
+          val _ = TestFramework.assert ("Warm-up exact at depth " ^ Int.toString n, literal () = sweep ())
+          fun trial i =
+              let
+                val ((lr, lt), (sr, st)) =
+                    if i mod 2 = 0 then
+                      let val l = elapsed literal val s = elapsed sweep in (l, s) end
+                    else
+                      let val s = elapsed sweep val l = elapsed literal in (l, s) end
+              in
+                TestFramework.assert ("Paired auction result", lr = sr);
+                print ("AUCTION-MEASURE levels=" ^ Int.toString (2 * n) ^
+                       " literal_us=" ^ LargeInt.toString lt ^
+                       " sweep_us=" ^ LargeInt.toString st ^ "\n")
+              end
+        in List.app trial [0, 1, 2] end
+  in List.app measure [16, 1500] end);
+
 val _ = TestFramework.reportSummary ();
