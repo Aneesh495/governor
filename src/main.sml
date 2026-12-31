@@ -125,6 +125,10 @@ struct
         case #mode opts of
             CliArgs.ModeHelp =>
               (print (CliArgs.usageString "governor"); OS.Process.success)
+          | CliArgs.ModeAuction { file } =>
+              ((AuctionReplay.run file; OS.Process.success)
+               handle ex => (TextIO.output (TextIO.stdErr, "Auction input rejected: " ^ exnMessage ex ^ "\n");
+                             OS.Process.failure))
           | CliArgs.ModeTest =>
               (print "Executing Governor full regression test suite...\n";
                OS.Process.system "poly --script test/run_tests.sml")

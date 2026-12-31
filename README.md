@@ -26,7 +26,7 @@ Governor is a high-performance electronic exchange matching engine, algorithmic 
 Governor delivers:
 - **1,780,000+ orders/second** sustained throughput under native MLton compilation on ARM64 Apple Silicon.
 - **0.56 microsecond (560 nanosecond)** mean tick-to-trade crossing latency.
-- **Deterministic call auction price discovery** with a four-stage comparator and [resting-book invariants](docs/AUCTION_INVARIANTS.md).
+- **Deterministic call auction price discovery** with a four-stage comparator and [resting-book invariants](docs/AUCTION_INVARIANTS.md). Run an offline synthetic fixture using `./bin/governor --auction examples/auction_batch.csv`.
 - **Consolidated Audit Trail (CAT)** regulatory compliance journal logging every lifecycle event with nanosecond timestamps.
 - **Multi-protocol gateway** supporting Simple Binary Encoding (SBE), compact binary wire frames, and tag-value FIX 4.2.
 
