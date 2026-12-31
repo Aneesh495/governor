@@ -278,4 +278,64 @@ val _ = TestFramework.runSuite ("Independent Bounded Fill-Subset Oracle", fn () 
     TestFramework.assertEqualInt ("No independent subset oracle mismatches", 0, !mismatches)
   end);
 
+val _ = TestFramework.runSuite ("Synthetic Execution Identity", fn () =>
+  let
+    val p = Types.priceScale
+    val book = OrderBook.create "X"
+    fun order id client side price = Order.create {
+      id = id, client_id = client, symbol = "X", side = side,
+      order_type = Types.Limit {price = price}, time_in_force = Types.GTC,
+      price = price, qty = 10, timestamp = 100 }
+    fun admit eng ord = Result.unwrap (RiskEngine.validateOrder {
+      engine = eng, book = book, order = ord, timestamp = 100 })
+    val admitted = admit (admit (RiskEngine.create ())
+      (order 1 "MAKER" Types.Sell p)) (order 2 "TAKER" Types.Buy (3*p))
+    fun trade id maker taker side qty price stamp = Trade.create {
+      match_id = id, symbol = "X", price = price, qty = qty,
+      maker_order_id = 1, taker_order_id = 2, maker_client_id = maker,
+      taker_client_id = taker, aggressor_side = side, timestamp = stamp }
+    val original = trade 7 "MAKER" "TAKER" Types.Buy 2 (2*p) 101
+    val after = RiskEngine.recordTradeExecution admitted original
+    fun state eng client = valOf (RiskEngine.getTraderState eng client)
+    fun snapshot eng = List.map (fn client =>
+      let val s = state eng client in
+        (TraderState.getPosition s "X", TraderState.cashBalance s,
+         TraderState.openExposure s)
+      end) ["MAKER", "TAKER"]
+    val expected = snapshot after
+    fun unchanged label t = TestFramework.assert (label,
+      snapshot (RiskEngine.recordTradeExecution after t) = expected)
+  in
+    TestFramework.assertEqualLargeInt ("First identity settles maker once", ~2,
+      TraderState.getPosition (state after "MAKER") "X");
+    TestFramework.assertEqualLargeInt ("First identity settles taker once", 2,
+      TraderState.getPosition (state after "TAKER") "X");
+    unchanged "Identical execution replay does not consume residual" original;
+    unchanged "Conflicting quantity under same identity is rejected"
+      (trade 7 "MAKER" "TAKER" Types.Buy 3 (2*p) 101);
+    unchanged "Conflicting timestamp under same identity is rejected"
+      (trade 7 "MAKER" "TAKER" Types.Buy 2 (2*p) 102);
+    unchanged "Wrong maker owner is rejected"
+      (trade 8 "OTHER" "TAKER" Types.Buy 2 (2*p) 101);
+    unchanged "Wrong aggressor side is rejected"
+      (trade 8 "MAKER" "TAKER" Types.Sell 2 (2*p) 101);
+    unchanged "Oversized fill is rejected"
+      (trade 8 "MAKER" "TAKER" Types.Buy 9 (2*p) 101);
+    unchanged "Zero fill is rejected"
+      (trade 8 "MAKER" "TAKER" Types.Buy 0 (2*p) 101);
+    unchanged "Price below maker commitment is rejected"
+      (trade 8 "MAKER" "TAKER" Types.Buy 2 (p-1) 101);
+    unchanged "Price above taker commitment is rejected"
+      (trade 8 "MAKER" "TAKER" Types.Buy 2 (3*p+1) 101);
+    let val next = RiskEngine.recordTradeExecution after
+      (trade 8 "MAKER" "TAKER" Types.Buy 3 (2*p) 102)
+    in
+      TestFramework.assertEqualLargeInt ("Distinct valid match still settles", 5,
+        TraderState.getPosition (state next "TAKER") "X");
+      TestFramework.assert ("Original settled snapshot is unchanged", snapshot after = expected);
+      TestFramework.assertEqualLargeInt ("Unsettled input snapshot unchanged", 0,
+        TraderState.getPosition (state admitted "TAKER") "X")
+    end
+  end);
+
 val _ = TestFramework.reportSummary ();
