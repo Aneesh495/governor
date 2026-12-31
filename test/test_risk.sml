@@ -170,4 +170,51 @@ val _ = TestFramework.runSuite ("Full Commitment Admission", fn () =>
       0, TraderState.openExposure (valOf (RiskEngine.getTraderState eng client)))
   end);
 
+val _ = TestFramework.runSuite ("Outstanding Commitment Limits", fn () =>
+  let
+    val scale = Types.priceScale
+    fun limits id pos gross = RiskLimits.create {
+        client_id = id, max_order_qty = 100, max_order_notional = 1000,
+        price_collar_pct = 0.05, max_long_position = pos, max_short_position = pos,
+        max_gross_exposure = gross, max_orders_per_second = 1000,
+        smp_mode = Types.CancelNewest }
+    fun make id symbol side qty p oid = Order.create {
+        id = oid, client_id = id, symbol = symbol, side = side,
+        order_type = Types.Limit {price = p}, time_in_force = Types.GTC,
+        price = p, qty = qty, timestamp = 100 }
+    fun check eng (ord : Order.order) = RiskEngine.validateOrder {
+        engine = eng, book = OrderBook.create (#symbol ord), order = ord, timestamp = 100 }
+    fun accepted eng ord = Result.unwrap (check eng ord)
+    val empty = RiskEngine.registerClient (RiskEngine.create ()) "A" (limits "A" 10 100) 10000
+    val base = RiskEngine.registerClient empty "B" (limits "B" 10 100) 10000
+    val buy = accepted base (make "A" "X" Types.Buy 6 scale 1)
+    val sell = accepted base (make "A" "X" Types.Sell 6 scale 2)
+    val both = accepted buy (make "A" "X" Types.Sell 6 scale 2)
+    val grossBase = RiskEngine.registerClient (RiskEngine.create ()) "A" (limits "A" 100 10) 10000
+    val gross = accepted grossBase (make "A" "X" Types.Buy 1 (5 * scale + 1) 1)
+  in
+    TestFramework.assert ("Aggregate long bound rejects 6 plus 5",
+      Result.isErr (check buy (make "A" "X" Types.Buy 5 scale 3)));
+    TestFramework.assert ("Aggregate short bound rejects 6 plus 5",
+      Result.isErr (check sell (make "A" "X" Types.Sell 5 scale 3)));
+    TestFramework.assert ("Opposite orders do not hide worst-case long",
+      Result.isErr (check both (make "A" "X" Types.Buy 5 scale 3)));
+    TestFramework.assert ("Opposite orders do not hide worst-case short",
+      Result.isErr (check both (make "A" "X" Types.Sell 5 scale 3)));
+    TestFramework.assert ("Exact directional boundary accepted",
+      Result.isOk (check both (make "A" "X" Types.Buy 4 scale 3)));
+    TestFramework.assert ("Symbol positions remain independent",
+      Result.isOk (check buy (make "A" "Y" Types.Buy 6 scale 1)));
+    TestFramework.assert ("Other client position remains independent",
+      Result.isOk (check buy (make "B" "X" Types.Buy 6 scale 3)));
+    TestFramework.assert ("Resting symbol and ID cannot be reused by another client",
+      Result.isErr (check buy (make "B" "X" Types.Buy 1 scale 1)));
+    TestFramework.assert ("Cross-symbol exact cap rejects one scaled tick excess",
+      Result.isErr (check gross (make "A" "Y" Types.Sell 1 (5 * scale) 2)));
+    TestFramework.assert ("Cross-symbol exact cap accepts equality",
+      Result.isOk (check gross (make "A" "Y" Types.Sell 1 (5 * scale - 1) 2)));
+    TestFramework.assertEqualLargeInt ("Earlier immutable snapshot has no reservations",
+      0, TraderState.openExposure (valOf (RiskEngine.getTraderState base "A")))
+  end);
+
 val _ = TestFramework.reportSummary ();
