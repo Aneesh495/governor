@@ -167,8 +167,8 @@ FILES = [
     ("tools/test_market_client.py", 0o644),
     ("tools/test_verify_clean_code.py", 0o644),
     ("tools/verify_auction_cli.py", 0o644),
-    ("tools/verify_risk_cli.py", 0o644),
     ("tools/verify_clean_code.py", 0o755),
+    ("tools/verify_risk_cli.py", 0o644),
     ("tools/visualize_depth.py", 0o644),
 ]
 
