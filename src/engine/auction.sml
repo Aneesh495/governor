@@ -15,8 +15,9 @@ struct
   fun calculateIndicativePrice (b : OrderBook.book) (refP : Types.price)
       : (Types.price * Types.qty * Types.qty) option =
       let
-        val allBids = OrderBook.topBids b 1000
-        val allAsks = OrderBook.topAsks b 1000
+        (* Auction clearing uses all levels, not the market-data display cap. *)
+        val allBids = OrderBook.topBids b (OrderBook.bidDepth b)
+        val allAsks = OrderBook.topAsks b (OrderBook.askDepth b)
       in
         case (allBids, allAsks) of
             ([], _) => NONE
