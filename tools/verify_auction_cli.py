@@ -94,6 +94,25 @@ with tempfile.TemporaryDirectory() as folder:
         assert actual == literal(100,orders)
         assert actual == invoke(path,100,orders), "nonrepeatable receipt"
         cases += 1
+    # Input order, not numeric ID, determines priority at a shared price.
+    fifo_cases = (
+        [(91,"B",100,5,2),(17,"B",100,3,0),(63,"S",100,2,0),(4,"S",100,2,0)],
+        [(91,"S",100,5,2),(17,"S",100,3,0),(63,"B",100,2,0),(4,"B",100,2,0)],
+    )
+    fifo_count = 0
+    for fixture in fifo_cases:
+        trade_sequences = set()
+        for permutation in itertools.permutations(fixture):
+            actual = invoke(path, 100, permutation)
+            assert actual == literal(100, permutation), (permutation, actual)
+            trade_sequences.add(tuple(row for row in actual.splitlines()
+                                      if row.startswith("TRADE,")))
+            fifo_count += 1
+        assert len(trade_sequences) > 1, "permutations must exercise distinct allocations"
+    assert fifo_count == 48
+    full = [(10_000_000_000 + i, "B", 100, 1, 0) for i in range(4096)]
+    assert invoke(path, 100, full) == literal(100, full)
+    invoke(path, 100, full + [(99, "S", 100, 1, 0)], ok=False)
     for text in (
         "reference,100\norder,1,B,10,2,0\norder,1,S,10,1,0\n",
         "reference,100\norder,1,X,10,2,0\n",
@@ -106,4 +125,4 @@ with tempfile.TemporaryDirectory() as folder:
     ):
         run_text(path,text,ok=False)
     assert cases == 245
-    print(f"Verified {cases} independent native auction receipts and eight rejected inputs.")
+    print(f"Verified {cases + fifo_count + 1} independent native auction receipts (including {fifo_count} FIFO permutations and 4096 orders) and nine rejected inputs.")

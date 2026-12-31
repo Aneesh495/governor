@@ -1,6 +1,6 @@
 # Governor
 
-> Ultra-low-latency, multi-asset electronic trading core, pre-trade risk gateway, and continuous limit order book matching engine engineered from first principles in Standard ML (SML 97).
+> A local Standard ML (SML 97) order-book, call-auction and synthetic market simulation implementation.
 
 ```
    ______                                        
@@ -13,21 +13,17 @@
 [![Build Status](https://img.shields.io/badge/build-passing-brightgreen.svg)]()
 [![Language](https://img.shields.io/badge/language-Standard%20ML-blue.svg)]()
 [![Standard](https://img.shields.io/badge/standard-SML%2097-orange.svg)]()
-[![Throughput](https://img.shields.io/badge/throughput-1.78M%20orders%2Fsec-purple.svg)]()
-[![Latency](https://img.shields.io/badge/avg%20latency-0.56%20%CE%BCs-teal.svg)]()
 [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 ---
 
 ## Overview
 
-Governor is a high-performance electronic exchange matching engine, algorithmic risk gateway, and multi-symbol market simulation platform. It is engineered entirely in Standard ML (SML 97), leveraging the language's strong static type system, algebraic data types, strict immutability, pattern matching, and whole-program optimizing compilation via MLton.
+Governor is a local matching-engine, risk-rule and multi-symbol market simulation prototype. It is engineered entirely in Standard ML (SML 97), leveraging the language's strong static type system, algebraic data types, strict immutability, pattern matching, and whole-program optimizing compilation via MLton.
 
 Governor delivers:
-- **1,780,000+ orders/second** sustained throughput under native MLton compilation on ARM64 Apple Silicon.
-- **0.56 microsecond (560 nanosecond)** mean tick-to-trade crossing latency.
 - **Deterministic call auction price discovery** with a four-stage comparator and [resting-book invariants](docs/AUCTION_INVARIANTS.md). Run an offline synthetic fixture using `./bin/governor --auction examples/auction_batch.csv`.
-- **Consolidated Audit Trail (CAT)** regulatory compliance journal logging every lifecycle event with nanosecond timestamps.
+- **Local audit journal** modeling order and trade event records; no regulatory compliance certification.
 - **Multi-protocol gateway** supporting Simple Binary Encoding (SBE), compact binary wire frames, and tag-value FIX 4.2.
 
 ---
@@ -95,7 +91,7 @@ Governor delivers:
 |                         MARKET DATA & AUDIT EGRESS                          |
 |   +-------------------+  +--------------------+  +----------------------+   |
 |   | Level 1 BBO Feed  |  | Level 2 Depth Snap |  | Consolidated Audit   |   |
-|   | (Delta filtered)  |  | (Aggregated Book)  |  | Trail (SEC Rule 613) |   |
+|   | (Delta filtered)  |  | (Aggregated Book)  |  | Trail (local model) |   |
 |   +-------------------+  +--------------------+  +----------------------+   |
 +-----------------------------------------------------------------------------+
 ```
@@ -111,7 +107,7 @@ Governor delivers:
 - **Iceberg Orders**: Supports hidden liquidity where only a configured peak quantity is exposed on the public book. Replenishing the peak from hidden reserves resets time priority for the refreshed chunk.
 
 ### 2. Execution Engine & Call Auctions
-- **Continuous Crossing**: Executes aggressive market, limit, IOC, FOK, and PostOnly orders with zero price-priority violations.
+- **Continuous Crossing**: Executes aggressive market, limit, IOC, FOK, and PostOnly orders using the selected matching policy.
 - **Call Auction Price Discovery**: Discrete batch auction algorithm identifying the market clearing price that maximizes tradable volume, minimizes order imbalance, resolves market pressure, and preserves proximity to the reference price.
 - **Dynamic Circuit Breakers**: Volatility bands around rolling reference prices that trigger trading halts and initiate uncrossing auctions upon price collar breaches.
 
@@ -138,24 +134,15 @@ Governor delivers:
 - **Simple Binary Encoding (SBE)**: Fixed-offset 48-byte wire serializer for high-throughput messaging.
 - **Compact Binary Protocol**: 40-byte packed binary framing for embedded network clients.
 - **FIX 4.2 Engine**: Full tag-value parser with modulo-256 checksum validation.
-- **Consolidated Audit Trail (CAT)**: Regulatory event journal logging order acceptance, modification, trades, and halts.
+- **Audit journal**: In-memory order acceptance, modification, cancellation, trade and halt records; inspired by CAT, not a validated reporting interface.
 
 ---
 
-## Performance Benchmarks
+## Performance Measurement
 
-Tested on Apple Silicon ARM64 (macOS 15) using whole-program native compilation (`mlton -output bin/governor governor.mlb`):
+`./bin/governor --bench 100000` times a local synthetic continuous matching loop, including order construction and result aggregation. The result is aggregate mean time per input order and throughput, not measured network tick-to-trade latency or a tail distribution. See [benchmark methodology](docs/BENCHMARKS.md) for reproducible commands and limitations.
 
-| Metric | Native MLton Binary | Poly/ML Execution |
-| :--- | :--- | :--- |
-| **Throughput (Sustained)** | **1,780,000+ orders/sec** | **1,090,000+ orders/sec** |
-| **Average Tick-to-Trade Latency** | **0.56 microseconds (560 ns)** | **0.91 microseconds (910 ns)** |
-| **Median (p50) Latency** | **0.35 microseconds (350 ns)** | **0.50 microseconds (500 ns)** |
-| **99th Percentile (p99)** | **1.80 microseconds** | **2.00 microseconds** |
-| **99.9th Percentile (p99.9)** | **4.20 microseconds** | **4.00 microseconds** |
-| **Memory Footprint (RSS)** | **14.2 MB** | **28.6 MB** |
-
-See [docs/BENCHMARKS.md](file:///Users/aneeshkrishna/.gemini/antigravity/scratch/governor/docs/BENCHMARKS.md) for full breakdown.
+For independently verified local call-auction receipts and detached native compilation, see the [source kit](docs/SOURCE_KIT.md).
 
 ---
 
@@ -285,7 +272,7 @@ governor/
 |   |-- test_trailing_stop.sml  # Trailing stop unit tests
 |   |-- test_oco.sml            # OCO pair lifecycle tests
 |   |-- test_bracket.sml        # Bracket order automation tests
-|   |-- test_audit_trail.sml    # CAT regulatory audit trail tests
+|   |-- test_audit_trail.sml    # Local audit journal tests
 |   |-- test_stress.sml         # 50,000-order stress harness
 |   `-- run_tests.sml           # Master regression test runner
 |-- tools/                      # Auxiliary tools
@@ -344,13 +331,13 @@ governor/
 
 ## Documentation Links
 
-- [System Architecture Specification](file:///Users/aneeshkrishna/.gemini/antigravity/scratch/governor/docs/ARCHITECTURE.md)
-- [Matching Algorithms and Mathematical Proofs](file:///Users/aneeshkrishna/.gemini/antigravity/scratch/governor/docs/MATCHING_ALGORITHMS.md)
-- [Pre-Trade Risk Controls and Self-Match Prevention](file:///Users/aneeshkrishna/.gemini/antigravity/scratch/governor/docs/PRE_TRADE_RISK.md)
-- [Market Data Feed Specifications (L1/L2/L3/CAT)](file:///Users/aneeshkrishna/.gemini/antigravity/scratch/governor/docs/MARKET_DATA_SPEC.md)
-- [Wire Protocol Specifications (SBE/Binary/FIX)](file:///Users/aneeshkrishna/.gemini/antigravity/scratch/governor/docs/PROTOCOL_SPEC.md)
-- [Performance Benchmarks and Latency Distribution](file:///Users/aneeshkrishna/.gemini/antigravity/scratch/governor/docs/BENCHMARKS.md)
-- [Developer Onboarding and Compilation Manual](file:///Users/aneeshkrishna/.gemini/antigravity/scratch/governor/docs/DEVELOPER_GUIDE.md)
+- [System Architecture Specification](docs/ARCHITECTURE.md)
+- [Matching Algorithms and Mathematical Proofs](docs/MATCHING_ALGORITHMS.md)
+- [Pre-Trade Risk Controls and Self-Match Prevention](docs/PRE_TRADE_RISK.md)
+- [Market Data Feed Specifications (L1/L2/L3/CAT)](docs/MARKET_DATA_SPEC.md)
+- [Wire Protocol Specifications (SBE/Binary/FIX)](docs/PROTOCOL_SPEC.md)
+- [Performance Benchmarks and Latency Distribution](docs/BENCHMARKS.md)
+- [Developer Onboarding and Compilation Manual](docs/DEVELOPER_GUIDE.md)
 
 ---
 

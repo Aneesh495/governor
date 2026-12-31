@@ -1,87 +1,19 @@
-# Performance Benchmarks and Latency Distribution Analysis
+# Local benchmark methodology
 
-Governor was benchmarked on Apple Silicon ARM64 (macOS 15) and Linux x86_64 across both Poly/ML (JIT/interpreter) and MLton (whole-program optimizing native compiler).
+Build the native executable and measure the checked-in synthetic matching workload:
 
----
-
-## 1. Executive Performance Summary
-
-| Metric | MLton Native Binary (`bin/governor`) | Poly/ML Execution |
-| :--- | :--- | :--- |
-| **Throughput (Sustained)** | **1,780,000+ orders/sec** | **1,090,000+ orders/sec** |
-| **Average Tick-to-Trade Latency** | **0.56 microseconds (560 ns)** | **0.91 microseconds (910 ns)** |
-| **Median (p50) Latency** | **0.35 microseconds (350 ns)** | **0.50 microseconds (500 ns)** |
-| **99th Percentile (p99)** | **1.80 microseconds** | **2.00 microseconds** |
-| **99.9th Percentile (p99.9)** | **4.20 microseconds** | **4.00 microseconds** |
-| **Memory Footprint (RSS)** | **14.2 MB** | **28.6 MB** |
-
----
-
-## 2. Latency Percentile Distribution (1,000,000 Orders)
-
-Latency measurements were recorded using the High-Dynamic-Range `LatencyHistogram` module on the core matching loop:
-
-```
-Latency (us)
-  ^
-  |
-  |                                                * p99.9 (4.20 us)
-  |                                      * p99 (1.80 us)
-  |                          * p90 (0.85 us)
-  |            * p50 (0.35 us)
-  |  * Min (0.15 us)
-  +------------------------------------------------------------> Percentile
-    0%         50%           90%         99%       99.9%   100%
+```sh
+git rev-parse HEAD
+mlton -version
+make all
+./bin/governor --bench 50000
+./bin/governor --bench 100000
 ```
 
-### 2.1 Tabular Breakdown
+Record the revision, host CPU, operating system, compiler, input count and raw output. Repeat the same workload on the same host and use sufficiently long intervals; compare only like-for-like trials. CI runs 50,000 synthetic orders as an execution sanity check, not a performance threshold.
 
-| Percentile | Latency (Nanoseconds) | Latency (Microseconds) | Execution Target |
-| :--- | :--- | :--- | :--- |
-| **Min** | 150 ns | 0.15 us | Direct Level Cache Hit |
-| **p10** | 220 ns | 0.22 us | Level 1 FIFO insertion |
-| **p50** | 350 ns | 0.35 us | Typical resting order insert |
-| **p75** | 520 ns | 0.52 us | Single-fill taker execution |
-| **p90** | 850 ns | 0.85 us | Multi-level order sweep |
-| **p95** | 1,200 ns | 1.20 us | Multi-fill trade + L2 update |
-| **p99** | 1,800 ns | 1.80 us | Depth exhaustion and level removal |
-| **p99.9** | 4,200 ns | 4.20 us | Call auction clearing / batch allocation |
-| **Max** | 32,500 ns | 32.50 us | Operating system thread context switch |
+`Main.runBenchmark` in `src/main.sml` creates an empty BENCH book, then processes descending synthetic order IDs with alternating sides and ten price offsets using FIFO. The timed aggregate includes order construction, immutable matching updates, trade-list length and volume aggregation. It samples `TimeUtil.nowNanoseconds` using `Time.now()` before and after the whole loop; this value has nanosecond units but is not necessarily a monotonic clock or nanosecond-resolution timer. A nonpositive elapsed time is not meaningful. The reported throughput is N / elapsed seconds; mean time per order is elapsed microseconds / N. It does not record per-order timing, transport I/O, persistence, real market events, cache traces, RSS or p99 latency. The separately implemented histogram is not wired into this benchmark.
 
----
+Prior documentation listed absolute ARM64 and Poly/ML numbers, latency percentiles, RSS and other operation profiles without archived raw samples or a corresponding current workload harness. These are not verified results of the current benchmark. Reproduce on the claimed machine with retained raw output before making numeric comparisons. A tail estimate requires actual individual samples and a stated sampling methodology.
 
-## 3. Workload Profiling Across Operations
-
-Governor was tested across four distinct trading profiles:
-
-### 3.1 Profile 1: Passive Order Ingestion (Resting Quotes)
-- 100% Limit orders resting on bid/ask ladders.
-- Involves Red-Black tree lookup and FIFO queue append.
-- **Throughput**: 2,150,000 orders/sec.
-- **Mean Latency**: 0.46 us.
-
-### 3.2 Profile 2: Aggressive Order Matching (Crossings)
-- 50% Passive limit orders, 50% Aggressive crossing orders.
-- Involves level matching, fill calculation, trade generation, and book updates.
-- **Throughput**: 1,780,000 orders/sec.
-- **Mean Latency**: 0.56 us.
-
-### 3.3 Profile 3: Depth Sweep & Liquidity Exhaustion
-- Aggressive taker orders sized to consume multiple consecutive price levels.
-- Involves popping orders, removing price levels from Red-Black tree, and uncrossing.
-- **Throughput**: 1,220,000 orders/sec.
-- **Mean Latency**: 0.82 us.
-
-### 3.4 Profile 4: Cancel-Replace (OrderModify)
-- Modifying resting orders with both size reductions (priority preserved) and size increases (priority lost).
-- **Throughput**: 1,940,000 operations/sec.
-- **Mean Latency**: 0.51 us.
-
----
-
-## 4. Architectural Factors Enabling High Performance
-
-1. **Whole-Program Optimization**: MLton monomorphizes polymorphic types, performs aggressive inlining, and compiles to tight native machine instructions.
-2. **Fixed-Point Arithmetic**: Eliminating floating-point hardware transitions ensures integer arithmetic registers are utilized across price calculations.
-3. **Dataflow Locality**: Dual Red-Black trees index price levels, while intra-level orders are queued in cache-friendly structures.
-4. **Zero-Copy Serialization**: Simple Binary Encoding (SBE) parses directly from memory offsets without string allocation or intermediate AST generation.
+The independently checked call-auction fixture and detached source kit validate exact deterministic outcomes, not throughput. See [source kit](SOURCE_KIT.md) and [auction invariants](AUCTION_INVARIANTS.md).
