@@ -15,60 +15,58 @@ struct
   fun calculateIndicativePrice (b : OrderBook.book) (refP : Types.price)
       : (Types.price * Types.qty * Types.qty) option =
       let
-        (* Auction clearing uses all levels, not the market-data display cap. *)
-        val allBids = OrderBook.topBids b (OrderBook.bidDepth b)
-        val allAsks = OrderBook.topAsks b (OrderBook.askDepth b)
+        val bids = OrderBook.topBids b (OrderBook.bidDepth b)
+        val asks = List.rev (OrderBook.topAsks b (OrderBook.askDepth b))
+        val supply = List.foldl (fn ((_, q, _), total) => total + q) 0 asks
+
+        (* Both lists descend by price. At a candidate level, demand includes
+         * bids at and above it; supply still includes asks at and below it.
+         * Fully tied candidates retain the previous priority: ask-only levels
+         * first, then higher price within the same group. *)
+        fun consider (p, demand, remaining, askOnly, best) =
+            let
+              val volume = LargeInt.min (demand, remaining)
+              val imbalance = LargeInt.abs (demand - remaining)
+              val distance = LargeInt.abs (p - refP)
+              val candidate = (p, volume, imbalance, distance, askOnly)
+              fun better (bp, bv, bi, bd, ba) =
+                  volume > bv orelse
+                  (volume = bv andalso
+                   (imbalance < bi orelse
+                    (imbalance = bi andalso
+                     (distance < bd orelse
+                      (distance = bd andalso
+                       ((askOnly andalso not ba) orelse
+                        (askOnly = ba andalso p > bp)))))))
+            in
+              if volume <= 0 then best
+              else case best of
+                       NONE => SOME candidate
+                     | SOME current => if better current then SOME candidate else best
+            end
+
+        fun scan ([], [], _, _, best) = best
+          | scan ((p, q, _) :: bs, [], demand, remaining, best) =
+              scan (bs, [], demand + q, remaining,
+                    consider (p, demand + q, remaining, false, best))
+          | scan ([], (p, q, _) :: rest, demand, remaining, best) =
+              scan ([], rest, demand, remaining - q,
+                    consider (p, demand, remaining, true, best))
+          | scan (bids as (bp, bq, _) :: bs, asks as (ap, aq, _) :: rest,
+                  demand, remaining, best) =
+              if bp > ap then
+                scan (bs, asks, demand + bq, remaining,
+                      consider (bp, demand + bq, remaining, false, best))
+              else if ap > bp then
+                scan (bids, rest, demand, remaining - aq,
+                      consider (ap, demand, remaining, true, best))
+              else
+                scan (bs, rest, demand + bq, remaining - aq,
+                      consider (bp, demand + bq, remaining, false, best))
       in
-        case (allBids, allAsks) of
-            ([], _) => NONE
-          | (_, []) => NONE
-          | _ =>
-              let
-                (* Collect unique candidate price levels *)
-                val bidPrices = List.map #1 allBids
-                val askPrices = List.map #1 allAsks
-                val allPrices =
-                    List.foldl (fn (p, acc) => if List.exists (fn x => x = p) acc then acc else p :: acc)
-                               bidPrices askPrices
-
-                fun evalPrice candidateP =
-                    let
-                      (* Cumulative demand at candidateP: all bids with price >= candidateP *)
-                      val cumBid =
-                          List.foldl (fn ((p, q, _), acc) => if p >= candidateP then acc + q else acc) 0 allBids
-
-                      (* Cumulative supply at candidateP: all asks with price <= candidateP *)
-                      val cumAsk =
-                          List.foldl (fn ((p, q, _), acc) => if p <= candidateP then acc + q else acc) 0 allAsks
-
-                      val execVol = if cumBid < cumAsk then cumBid else cumAsk
-                      val imbalance = LargeInt.abs (cumBid - cumAsk)
-                      val distFromRef = LargeInt.abs (candidateP - refP)
-                    in
-                      (candidateP, execVol, imbalance, distFromRef)
-                    end
-
-                val candidates = List.map evalPrice allPrices
-                val validCandidates = List.filter (fn (_, vol, _, _) => vol > 0) candidates
-              in
-                case validCandidates of
-                    [] => NONE
-                  | first :: rest =>
-                      let
-                        fun isBetter ((p1, v1, imb1, d1), (p2, v2, imb2, d2)) =
-                            if v1 > v2 then true
-                            else if v1 < v2 then false
-                            else if imb1 < imb2 then true
-                            else if imb1 > imb2 then false
-                            else if d1 < d2 then true
-                            else false
-
-                        val (bestP, bestVol, bestImb, _) =
-                            List.foldl (fn (c, best) => if isBetter (c, best) then c else best) first rest
-                      in
-                        SOME (bestP, bestVol, bestImb)
-                      end
-              end
+        case scan (bids, asks, 0, supply, NONE) of
+            NONE => NONE
+          | SOME (p, volume, imbalance, _, _) => SOME (p, volume, imbalance)
       end
 
   fun uncross { book, reference_price, nextMatchId, timestamp } : uncross_result =
