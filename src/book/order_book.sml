@@ -266,12 +266,21 @@ struct
         }
       end
 
+  (* Extracting a price level also removes every order identity it owned.
+   * The two persistent trees must describe the same resting set. *)
+  fun removeLevelIndex (index, level) =
+      case level of
+          NONE => index
+        | SOME lvl =>
+            List.foldl (fn (ord : Order.order, idx) => OrderMap.delete (idx, #id ord))
+              index (PriceLevel.getOrders lvl)
+
   fun removeBidLevel (b : book) (p : Types.price) : book =
       {
         symbol = #symbol b,
         bids = PriceMap.delete (#bids b, p),
         asks = #asks b,
-        order_index = #order_index b,
+        order_index = removeLevelIndex (#order_index b, PriceMap.find (#bids b, p)),
         last_trade_price = #last_trade_price b,
         last_trade_qty = #last_trade_qty b,
         total_volume = #total_volume b,
@@ -283,7 +292,7 @@ struct
         symbol = #symbol b,
         bids = #bids b,
         asks = PriceMap.delete (#asks b, p),
-        order_index = #order_index b,
+        order_index = removeLevelIndex (#order_index b, PriceMap.find (#asks b, p)),
         last_trade_price = #last_trade_price b,
         last_trade_qty = #last_trade_qty b,
         total_volume = #total_volume b,

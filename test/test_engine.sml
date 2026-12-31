@@ -338,4 +338,53 @@ val _ = TestFramework.runSuite ("Call Auction Price Sweep Measurement", fn () =>
         in List.app trial [0, 1, 2] end
   in List.app measure [16, 1500] end);
 
+val _ = TestFramework.runSuite ("Call Auction Resting Order Index Invariants", fn () =>
+  let
+    fun add (id, side, p, q, b) =
+        OrderBook.insertOrder b (Order.create {
+          id = id, client_id = "FIXTURE", symbol = "BATCH",
+          side = side, order_type = Types.Limit { price = p },
+          time_in_force = Types.GTC, price = p, qty = q, timestamp = id
+        })
+    fun countDepth b =
+        List.foldl (fn ((_, _, n), acc) => n + acc) 0
+          (OrderBook.topBids b (OrderBook.bidDepth b) @
+           OrderBook.topAsks b (OrderBook.askDepth b))
+    fun uncross b = Auction.uncross {
+      book = b, reference_price = 100, nextMatchId = nextMatchId, timestamp = 500
+    }
+
+    val b0 = OrderBook.create "BATCH"
+    val b1 = add (1, Types.Buy, 100, 3, b0)
+    val b2 = add (2, Types.Buy, 100, 5, b1)
+    val b3 = add (3, Types.Sell, 100, 6, b2)
+    val b4 = add (4, Types.Buy, 90, 2, b3)
+    val b5 = add (5, Types.Sell, 110, 4, b4)
+    val result = uncross b5
+    val final = #book result
+    val residual = valOf (OrderBook.findOrder final 2)
+    val cancelled = OrderBook.cancelOrder final 2 600
+    val fully = uncross (add (8, Types.Sell, 100, 3,
+                          add (7, Types.Buy, 100, 3, b0)))
+    val removedBid = OrderBook.removeBidLevel b5 100
+    val removedAsk = OrderBook.removeAskLevel b5 100
+  in
+    TestFramework.assertEqualLargeInt ("Auction filled exact volume", 6, #cleared_volume result);
+    TestFramework.assertEqualInt ("Auction residual index contains only three orders", 3, OrderBook.totalOrders final);
+    TestFramework.assertEqualInt ("Auction index agrees with depth counts", countDepth final, OrderBook.totalOrders final);
+    TestFramework.assert ("Filled bid not in index", not (Option.isSome (OrderBook.findOrder final 1)));
+    TestFramework.assert ("Filled ask not in index", not (Option.isSome (OrderBook.findOrder final 3)));
+    TestFramework.assertEqualLargeInt ("Residual order has exact leaves", 2, #leaves_qty residual);
+    TestFramework.assertEqualLargeInt ("Residual order retains its cumulative fill", 3, #cum_qty residual);
+    TestFramework.assert ("Unrelated levels survive", Option.isSome (OrderBook.findOrder final 4) andalso
+                          Option.isSome (OrderBook.findOrder final 5));
+    TestFramework.assert ("Residual cancellation succeeds", Option.isSome cancelled);
+    TestFramework.assertEqualInt ("Residual cancellation leaves two orders", 2, OrderBook.totalOrders (#2 (valOf cancelled)));
+    TestFramework.assertEqualInt ("Full auction leaves no ghost IDs", 0, OrderBook.totalOrders (#book fully));
+    TestFramework.assertEqualInt ("Removed bid level clears both IDs", 3, OrderBook.totalOrders removedBid);
+    TestFramework.assertEqualInt ("Removed ask level clears its ID", 4, OrderBook.totalOrders removedAsk);
+    TestFramework.assertEqualInt ("Persistent original book unchanged", 5, OrderBook.totalOrders b5);
+    TestFramework.assertEqualInt ("Missing level is a no-op", 5, OrderBook.totalOrders (OrderBook.removeAskLevel b5 999))
+  end);
+
 val _ = TestFramework.reportSummary ();
