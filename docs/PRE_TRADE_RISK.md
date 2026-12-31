@@ -20,11 +20,21 @@ boundary is rejected. LargeInt arithmetic
 avoids fixed-width product overflow. Computing floor(P * Q / S) before
 comparison would incorrectly admit an amount just over the limit.
 
-Current settled symbol position is s. Admission checks s + Q for a buy or
-s - Q for a sell against the configured asymmetric bounds. It does not yet
-include other outstanding same-side orders. A zero-priced market candidate
-retains the simulator's existing unpriced representation; no actual execution
-price or notional bound is inferred from zero.
+Current settled symbol position is s. Let B and S be the summed remaining
+buy and sell units for the same client and symbol, including the candidate.
+Every possible subset of outstanding fills keeps the settled position in
+[s - S, s + B], because each sell is nonpositive and each buy nonnegative.
+Check both endpoints independently against the configured asymmetric limits.
+Opposite-side commitments cannot cancel one another before settlement.
+
+Each open order is keyed by (symbol, order ID), recording client, side,
+original submitted price and full remaining units. An active duplicate
+identity is rejected. The per-client aggregate priced commitment is the
+exact sum of P * Q across all symbols and both sides, compared in scaled
+units with max_gross_exposure * Types.priceScale. This is an open-order
+cap, not marked gross portfolio exposure. A zero-priced market candidate
+retains the simulator's existing unpriced representation; its quantity
+counts toward position bounds, but no actual price bound is inferred.
 
 ## Other checks and scope
 
@@ -33,14 +43,23 @@ position checks run before the self-match evaluator. The rate counter uses a
 fixed one-second timestamp window. CancelNewest rejects the incoming order;
 other self-match actions are not coordinated by this admission function.
 
-The existing scalar open-exposure statistic records floor(P * Q / S) and
-reduces it using executed trade notional. It is not a per-order reservation
-ledger; it cannot accurately account for price improvement, cancellation, or
-unpriced execution, and the configured max_gross_exposure is not yet enforced.
-A true gross position measure also needs reference marks. Cash sufficiency,
-price collars, cumulative outstanding-order position bounds, and compliance
-guarantees are outside this implementation's admission contract. Circuit
-breaker code is separate from this filter.
+Admission creates a new immutable reservation map. Trade execution reduces
+both matched reservations by the exact filled quantity at their original
+limit prices; cash and settled position use the actual execution. After
+matching, the simulator reconciles terminal incoming orders against the
+resulting book; a nonresting residual is released. The displayed legacy
+integer open exposure is now floor(sum(P * Q) / Types.priceScale), so
+fractional components are accumulated before rounding. Admission itself
+compares the exact unrounded amount. The map is persistent; this implementation
+scans the reservations to derive sums and does not claim constant-time risk
+lookup or production throughput.
+
+This does not implement a general external cancel/replace reconciliation
+protocol, exactly-once external execution replay, reference marks for
+settled positions, cash sufficiency or price collars. A real gross
+portfolio measure needs reference prices; an unpriced market order has
+no guaranteed execution notional. Circuit breaker code is separate.
+The simulated matcher is not a production broker or compliance system.
 
 ## Verification
 
@@ -48,4 +67,11 @@ The standard native test harness in test/run_tests.sml loads
 test/test_risk.sml. The Full Commitment Admission suite checks hidden quantity
 against quantity/notional and both signed position bounds, exact equality,
 one-tick excess, inactive and invalid candidates, the existing market
-representation, and immutable input state. Run make test for the full suite.
+representation, and immutable input state. The Outstanding Commitment Limits suite tests both directional endpoints,
+client/symbol isolation, duplicate identities, and fractional aggregate
+caps. Simulation Commitment Lifecycle exercises original-price partial-fill
+release and terminal IOC/FOK/post-only/market outcomes through ExchangeSim.
+The bounded fill-subset oracle independently enumerates every subset of
+accepted orders for 1,296 four-order sequences, checks each subsequent
+admission including rejected prefixes, and compares 5,184 decisions.
+Run make test for the full suite.

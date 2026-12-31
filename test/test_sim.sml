@@ -110,4 +110,61 @@ val _ = TestFramework.runSuite ("ExchangeSim Multi-Participant Simulation Tests"
     end
   end);
 
+val _ = TestFramework.runSuite ("Simulation Commitment Lifecycle", fn () =>
+  let
+    val scale = Types.priceScale
+    val initial = ExchangeSim.addSymbol (ExchangeSim.create ()) "FIXTURE"
+    fun order id client side kind tif price qty = Order.create {
+        id = id, client_id = client, symbol = "FIXTURE", side = side,
+        order_type = kind, time_in_force = tif, price = price, qty = qty,
+        timestamp = 100 }
+    fun submit sim ord = Result.unwrap (ExchangeSim.submitOrder sim ord)
+    fun exposure sim client = TraderState.openExposure
+        (valOf (ExchangeSim.getRiskState sim client))
+    fun pos sim client = TraderState.getPosition
+        (valOf (ExchangeSim.getRiskState sim client)) "FIXTURE"
+    val ask = order 1 "SELLER" Types.Sell (Types.Limit {price = 2 * scale})
+      Types.GTC (2 * scale) 3
+    val (first, _) = submit initial ask
+    val buy = order 2 "BUYER" Types.Buy (Types.Limit {price = 3 * scale})
+      Types.GTC (3 * scale) 5
+    val (second, trades) = submit first buy
+    val crossing = order 3 "OTHER" Types.Sell (Types.PostOnly {price = scale})
+      Types.GTC scale 1
+    val (third, rejectedTrades) = submit second crossing
+    val ioc = order 4 "IOC" Types.Buy (Types.Limit {price = scale})
+      Types.IOC scale 4
+    val (fourth, iocTrades) = submit third ioc
+    val fok = order 5 "FOK" Types.Buy (Types.Limit {price = scale})
+      Types.FOK scale 4
+    val (fifth, fokTrades) = submit fourth fok
+    val market = order 6 "MARKET" Types.Buy Types.Market Types.IOC 0 4
+    val (sixth, marketTrades) = submit fifth market
+    val finishingSell = order 7 "SELLER" Types.Sell (Types.Limit {price = 3 * scale})
+      Types.GTC (3 * scale) 2
+    val (last, finalTrades) = submit sixth finishingSell
+  in
+    TestFramework.assertEqualLargeInt ("Initial maker reservation", 6, exposure first "SELLER");
+    TestFramework.assertEqualInt ("Partial fill creates one execution", 1, List.length trades);
+    TestFramework.assertEqualLargeInt ("Buyer remaining exposure uses original price", 6, exposure second "BUYER");
+    TestFramework.assertEqualLargeInt ("Filled maker reservation released", 0, exposure second "SELLER");
+    TestFramework.assertEqualLargeInt ("Buyer settled quantity", 3, pos second "BUYER");
+    TestFramework.assertEqualLargeInt ("Seller settled quantity", ~3, pos second "SELLER");
+    TestFramework.assertEqualLargeInt ("Earlier snapshot still has maker commitment", 6, exposure first "SELLER");
+    TestFramework.assertEqualInt ("Post-only cancelled without fill", 0, List.length rejectedTrades);
+    TestFramework.assertEqualLargeInt ("Post-only rejection releases commitment", 0, exposure third "OTHER");
+    TestFramework.assertEqualInt ("IOC unfilled", 0, List.length iocTrades);
+    TestFramework.assertEqualLargeInt ("IOC residual released", 0, exposure fourth "IOC");
+    TestFramework.assertEqualInt ("FOK unfilled", 0, List.length fokTrades);
+    TestFramework.assertEqualLargeInt ("FOK residual released", 0, exposure fifth "FOK");
+    TestFramework.assertEqualInt ("Unpriced market unfilled", 0, List.length marketTrades);
+    TestFramework.assertEqualLargeInt ("Market residual released", 0, exposure sixth "MARKET");
+    TestFramework.assertEqualInt ("Original remaining buyer matches", 1, List.length finalTrades);
+    TestFramework.assertEqualLargeInt ("Buyer commitment exhausted", 0, exposure last "BUYER");
+    TestFramework.assertEqualLargeInt ("Buyer total settled quantity", 5, pos last "BUYER");
+    TestFramework.assertEqualLargeInt ("Seller total settled quantity", ~5, pos last "SELLER");
+    TestFramework.assertEqualInt ("No resting orders remain", 0,
+      OrderBook.totalOrders (valOf (ExchangeSim.getBook last "FIXTURE")))
+  end);
+
 val _ = TestFramework.reportSummary ();

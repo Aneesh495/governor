@@ -22,4 +22,5 @@ sig
 
   (* Post-trade state updates *)
   val recordTradeExecution : engine -> Trade.trade -> engine
+  val finishOrder : engine -> OrderBook.book -> Order.order -> engine
 end

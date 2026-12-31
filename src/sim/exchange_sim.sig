@@ -18,6 +18,7 @@ sig
 
   (* Inspection *)
   val getBook : sim -> Types.symbol_id -> OrderBook.book option
+  val getRiskState : sim -> Types.client_id -> TraderState.state option
   val getL1Feed : sim -> Level1Feed.feed
   val getJournal : sim -> EventJournal.journal
   val totalTrades : sim -> int

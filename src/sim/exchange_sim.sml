@@ -129,6 +129,7 @@ struct
 
                       (* Update Risk Engine with trade fills *)
                       val riskAfterTrades = List.foldl (fn (t, r) => RiskEngine.recordTradeExecution r t) riskAfterPreTrade trades
+                      val riskAfterTerminal = RiskEngine.finishOrder riskAfterTrades updatedBook finalOrd
 
                       (* Update L1 feed *)
                       val (updatedL1, _) = Level1Feed.updateBook (#l1_feed s) updatedBook ts
@@ -138,7 +139,7 @@ struct
 
                       val updatedSim : sim = {
                         books = updatedMgr,
-                        risk = riskAfterTrades,
+                        risk = riskAfterTerminal,
                         l1_feed = updatedL1,
                         journal = #journal s,
                         traders = #traders s,
@@ -205,6 +206,7 @@ struct
       end
 
   fun getBook (s : sim) sym = BookManager.getBook (#books s) sym
+  fun getRiskState (s : sim) client = RiskEngine.getTraderState (#risk s) client
   fun getL1Feed (s : sim) = #l1_feed s
   fun getJournal (s : sim) = #journal s
   fun totalTrades (s : sim) = !(#total_trades_count s)

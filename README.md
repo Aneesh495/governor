@@ -51,9 +51,9 @@ Governor delivers:
 |                          PRE-TRADE RISK CONTROLS                            |
 |   - Self-match evaluation (CancelNewest admission rejection)                |
 |   - Sliding-window order rate limiters                                      |
-|   - Single-order projected position bounds                                  |
+|   - Outstanding-order worst-case directional position bounds                |
 |   - Full visible + hidden quantity and exact order notional                 |
-|   - Settled cash accounting and approximate open exposure                   |
+|   - Exact priced open-order commitments; settled cash accounting            |
 +----------------------------------------+------------------------------------+
                                          |
                                          v
@@ -113,7 +113,7 @@ Governor delivers:
 
 ### 3. Pre-Trade Risk Gateway
 - **Self-match evaluation**: The helper models four policies; the admission filter currently rejects `CancelNewest` outcomes. Other actions are not coordinated by the filter.
-- **Admission bounds**: Full visible-plus-hidden quantity, exact fixed-point per-order notional, and single-candidate projected settled-position limits. The scalar open exposure statistic is approximate; cumulative reservations and marked gross portfolio exposure are not enforced.
+- **Admission bounds**: Full visible-plus-hidden quantity, exact fixed-point per-order notional, and worst-case directional positions across outstanding orders. Immutable reservations track exact priced open-order commitments and release simulated fills and terminal residuals. Marked portfolio exposure and unpriced execution bounds are not enforced.
 - **Sliding-Window Throttling**: Message rate limiters preventing algorithmic loops from overwhelming the exchange.
 - **Tiered Fee Schedules**: Volume-tiered maker/taker fee and liquidity rebate calculators.
 
