@@ -34,6 +34,7 @@ sig
   val getBestAskLevel : book -> PriceLevel.price_level option
   val updateBidLevel : book -> PriceLevel.price_level -> book
   val updateAskLevel : book -> PriceLevel.price_level -> book
+  (* Removing an entire level also removes its resting order identities. *)
   val removeBidLevel : book -> Types.price -> book
   val removeAskLevel : book -> Types.price -> book
   val removeOrderIndex : book -> Types.order_id -> book
