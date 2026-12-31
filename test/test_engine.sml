@@ -168,4 +168,40 @@ val _ = TestFramework.runSuite ("Call Auction Price Discovery Tests", fn () =>
     TestFramework.assert ("Residual orders remain cleanly in book", OrderBook.totalOrders (#book uncrossRes) > 0)
   end);
 
+val _ = TestFramework.runSuite ("Call Auction Full Depth Tests", fn () =>
+  let
+    val low : Types.price = 10000
+    val high : Types.price = 11000
+    fun addLevel (side, i, b) =
+      let
+        val p = low + LargeInt.fromInt i
+      in
+        OrderBook.insertOrder b (Order.create {
+          id = LargeInt.fromInt (i + 1), client_id = "LEVEL", symbol = "DEPTH",
+          side = side, order_type = Types.Limit { price = p },
+          time_in_force = Types.GTC, price = p, qty = 1, timestamp = 10
+        })
+      end
+    fun deepSide side =
+      List.foldl (fn (i, b) => addLevel (side, i, b))
+        (OrderBook.create "DEPTH") (List.tabulate (1001, fn i => i))
+    fun opposite (b, side, p) =
+      OrderBook.insertOrder b (Order.create {
+        id = 2000, client_id = "OPPOSITE", symbol = "DEPTH",
+        side = side, order_type = Types.Limit { price = p },
+        time_in_force = Types.GTC, price = p, qty = 1001, timestamp = 20
+      })
+    val bids = opposite (deepSide Types.Buy, Types.Sell, low)
+    val asks = opposite (deepSide Types.Sell, Types.Buy, high)
+    val (bidP, bidVol, bidImb) = valOf (Auction.calculateIndicativePrice bids low)
+    val (askP, askVol, askImb) = valOf (Auction.calculateIndicativePrice asks high)
+  in
+    TestFramework.assertEqualLargeInt ("Deep bid clearing price", low, bidP);
+    TestFramework.assertEqualLargeInt ("Deep bid volume includes level 1001", 1001, bidVol);
+    TestFramework.assertEqualLargeInt ("Deep bid imbalance", 0, bidImb);
+    TestFramework.assertEqualLargeInt ("Deep ask clearing price", high, askP);
+    TestFramework.assertEqualLargeInt ("Deep ask volume includes level 1001", 1001, askVol);
+    TestFramework.assertEqualLargeInt ("Deep ask imbalance", 0, askImb)
+  end);
+
 val _ = TestFramework.reportSummary ();
