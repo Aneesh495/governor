@@ -94,7 +94,7 @@ jobs:
           cmp "$RUNNER_TEMP/governor-a.tar" "$RUNNER_TEMP/governor-c.tar"
 
       - name: Preserve reproducible native source archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: governor-native-source
           path: ${{ runner.temp }}/governor-a.tar
